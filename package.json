@@ -9,8 +9,7 @@
     "watch": "node build.mjs --watch",
     "typecheck": "tsc -p .",
     "test": "node --test 'test/**/*.test.ts'",
-    "test:e2e": "npm run build && node --test 'test/e2e/*.e2e.ts'",
-    "app": "npm run build && scripts/app.sh"
+    "test:e2e": "npm run build && node --test 'test/e2e/*.e2e.ts'"
   },
   "devDependencies": {
     "@types/firefox-webext-browser": "^143.0.1",

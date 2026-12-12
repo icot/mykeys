@@ -8,10 +8,10 @@ is ported from altMx.
 ## Build and install
 
 Requirements: Xcode, Node 23.6 or later (tests run TypeScript directly).
+`make` with no target lists all targets.
 
 ```sh
-npm install
-npm run app        # esbuild bundle → xcodebuild → opens MyKeys.app once
+make run           # npm ci if needed → bundle → xcodebuild (Debug) → open MyKeys.app
 ```
 
 Then in Safari:
@@ -21,14 +21,23 @@ Then in Safari:
    **Always Allow on Every Website**. Without it the content script only runs
    on sites you approve one by one.
 
-After changing code, run `npm run app` again; reload open pages to get the new
+After changing code, run `make run` again and reload open pages to get the new
 content script.
 
-Signing uses the Apple Development certificate in the login keychain with
-manual signing (team `4R2MAFWN93`), set in
-`xcode/MyKeys/MyKeys.xcodeproj/project.xcproj`. Xcode needs no Apple account
-for this. If Safari lists the extension as unsigned, enable Develop › Developer
-Settings › Allow unsigned extensions.
+For daily use, `make install` builds a Release app, copies it to
+`~/Applications/MyKeys.app` (`INSTALL_DIR=...` to change) and opens it once.
+Run `make clean` afterwards so Safari does not also find the Debug copy in
+`build/`; Safari loads the extension from whichever app was registered, and
+deleting that app removes the extension.
+
+Signing is manual: the Makefile passes the Apple Development certificate from
+the login keychain and team `4R2MAFWN93` to `xcodebuild`, so no Xcode account
+or provisioning profile is involved. Override with
+`make app TEAM=... IDENTITY="..."`. The Xcode project
+(`xcode/MyKeys/MyKeys.xcodeproj/project.xcproj`) has the same settings for
+builds started from Xcode. `make verify` checks the signatures. If Safari lists
+the extension as unsigned, enable Develop › Developer Settings › Allow unsigned
+extensions.
 
 ## Keys
 
@@ -84,14 +93,20 @@ pick up saved changes without a reload.
 ## Development
 
 ```sh
-npm run build       # bundle src/ into extension/dist/
-npm run watch       # rebuild on change
-npm run typecheck
-npm test            # unit tests (node --test)
-npm run test:e2e    # loads content.js, popup and options pages in Playwright's WebKit
+make build          # bundle src/ into extension/dist/
+make watch          # rebuild on change
+make typecheck
+make test           # unit tests (node --test)
+make e2e            # loads content.js, popup and options pages in Playwright's WebKit
+make check          # typecheck + test + e2e
+make app            # build and sign the app without opening it (CONFIG=Release for release)
+make serve          # test/fixtures/page.html on http://localhost:8000 for trying keys in Safari
+make xcode          # open the Xcode project
+make clean          # remove extension/dist and build/
 ```
 
-The end-to-end tests need WebKit for Playwright once: `npx playwright install webkit`.
+The end-to-end tests need WebKit for Playwright once: `make e2e-setup`.
+`V=1` shows full `xcodebuild` output.
 
 Layout:
 

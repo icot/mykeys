@@ -3,27 +3,56 @@
   "name": "MyKeys",
   "version": "0.1.0",
   "description": "Keyboard-only browsing: scrolling, link hints, tab switching, find and visual mode.",
-  "icons": { "48": "icons/border-48.png" },
-  "permissions": ["storage", "tabs", "clipboardWrite"],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "dist/background.js" },
+  "icons": {
+    "48": "icons/icon-48.png",
+    "64": "icons/icon-64.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png",
+    "256": "icons/icon-256.png",
+    "512": "icons/icon-512.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["dist/content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "dist/content.js"
+      ],
       "run_at": "document_start",
       "all_frames": true
     }
   ],
-  "options_ui": { "page": "options.html" },
+  "options_ui": {
+    "page": "options.html"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "MyKeys tab switcher",
-    "default_icon": { "48": "icons/border-48.png" }
+    "default_icon": {
+      "16": "icons/toolbar-16.png",
+      "19": "icons/toolbar-19.png",
+      "32": "icons/toolbar-32.png",
+      "38": "icons/toolbar-38.png"
+    }
   },
   "commands": {
     "_execute_action": {
-      "suggested_key": { "default": "Ctrl+Period", "mac": "Command+Period" },
+      "suggested_key": {
+        "default": "Ctrl+Period",
+        "mac": "Command+Period"
+      },
       "description": "Open tab switcher"
     }
   }

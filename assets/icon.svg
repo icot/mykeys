@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- MyKeys app and extension icon: a keycap with the legend "#my".
+       Body on the 824 px macOS icon grid (100 px margin). Rendered to PNG by
+       scripts/render-icons.ts (make icons). Colours from the tab switcher theme. -->
+  <defs>
+    <linearGradient id="skirt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b4263"/>
+      <stop offset="1" stop-color="#171925"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4b547c"/>
+      <stop offset="1" stop-color="#2e3450"/>
+    </linearGradient>
+    <radialGradient id="dish" cx="0.35" cy="0.25" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#skirt)" filter="url(#shadow)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="185" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <rect x="168" y="140" width="688" height="652" rx="128" fill="url(#top)"/>
+  <rect x="168" y="140" width="688" height="652" rx="128" fill="url(#dish)"/>
+  <rect x="169.5" y="141.5" width="685" height="649" rx="127" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
+  <!-- Baseline at 548 puts the visual centre of "#my" (cap height to
+       descender) on the centre of the key top. -->
+  <text x="512" y="548" text-anchor="middle"
+        font-family="ui-monospace" font-weight="800" font-size="300" letter-spacing="-10">
+    <tspan fill="#e0af68">#</tspan><tspan fill="#c0caf5">my</tspan>
+  </text>
+</svg>

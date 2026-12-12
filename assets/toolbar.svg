@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38">
+  <!-- Toolbar icon. Black on transparent: Safari treats single-colour icons
+       as templates and tints them to match the toolbar (light, dark, active). -->
+  <defs>
+    <mask id="legend">
+      <rect width="38" height="38" fill="#fff"/>
+      <text x="19" y="19.6" text-anchor="middle" font-family="ui-monospace" font-weight="800" font-size="12.5" letter-spacing="-0.6" fill="#000">#my</text>
+    </mask>
+  </defs>
+  <!-- key skirt: outline -->
+  <rect x="2" y="2" width="34" height="34" rx="8" fill="none" stroke="#000" stroke-width="2.2"/>
+  <!-- key top: solid, legend cut out -->
+  <rect x="5.5" y="4.5" width="27" height="23" rx="5" fill="#000" mask="url(#legend)"/>
+</svg>

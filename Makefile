@@ -30,7 +30,7 @@ XCODEBUILD   = xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $
                -derivedDataPath $(DERIVED) $(QUIET)
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build watch typecheck test e2e e2e-setup check app run release install \
+.PHONY: help deps build watch typecheck test e2e e2e-setup check icons app run release install \
         verify xcode serve clean distclean
 
 help: ## List targets
@@ -63,6 +63,9 @@ e2e: build ## End-to-end tests in Playwright's WebKit
 	node --test 'test/e2e/*.e2e.ts'
 
 check: typecheck test e2e ## typecheck + test + e2e
+
+icons: node_modules ## Render assets/*.svg to the extension and app icon PNGs (needs e2e-setup)
+	node scripts/render-icons.ts
 
 app: build ## Build and sign MyKeys.app (CONFIG=Debug by default)
 	$(XCODEBUILD) build $(SIGNING)

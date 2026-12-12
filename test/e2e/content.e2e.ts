@@ -395,6 +395,37 @@ describe('omnibar', () => {
   });
 });
 
+describe('re-injection into open tabs', () => {
+  test('a second copy stays idle while the first one runs', async () => {
+    await page.addScriptTag({ content: contentJs });
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 70);
+    await page.keyboard.press('f');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('mykeys-ui').length), 1);
+  });
+
+  test('a copy injected after load handles keys and does not blur fields', async () => {
+    const late = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await late.addInitScript(stub, { keymapText: KEYMAP, tabs: TABS });
+    // Headless WebKit applies autofocus at an unpredictable point (during
+    // load or after the first input), which would steal the test's keys.
+    // This test is about late injection, so serve the page without it.
+    await late.route('**/page.html', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(' autofocus', '') });
+    });
+    await late.goto(`${baseUrl}/page.html`);
+    await late.waitForLoadState('load');
+    await late.addScriptTag({ content: contentJs });
+    await late.waitForTimeout(50);
+    await late.keyboard.press('j');
+    assert.equal(await late.evaluate(() => window.scrollY), 70);
+    await late.evaluate(() => (document.querySelector('#ta') as HTMLElement).focus());
+    assert.equal(await late.evaluate(() => document.activeElement?.id), 'ta');
+    await late.close();
+  });
+});
+
 describe('extension pages', () => {
   test('popup lists tabs and switches on Enter', async () => {
     const popup = await browser.newPage();

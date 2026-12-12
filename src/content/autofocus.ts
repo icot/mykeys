@@ -33,6 +33,9 @@ export function installAutofocusBlocker(): void {
   };
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pointerdown', allowFocus, { capture: true, once: true });
+  // Injected after load (re-injection into open tabs): the page is already
+  // in use, so the blocker never starts.
+  if (document.readyState === 'complete') deadline = 0;
   window.addEventListener('load', () => {
     deadline = performance.now() + 3000;
     const el = document.activeElement;

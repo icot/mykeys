@@ -179,19 +179,44 @@ async function handle(message: Message, sender: browser.runtime.MessageSender): 
       return reopen();
     case 'tabs.list':
       return listTabs(sender);
-    case 'tabs.activate':
+    case 'tabs.activate': {
+      const windowId = await currentWindowId(sender);
       await browser.tabs.update(message.tabId, { active: true });
-      try {
-        await browser.windows.update(message.windowId, { focused: true });
-      } catch {
-        // Not supported or the window is gone; the tab is active either way.
+      // Only for a tab in another window: focusing the current window again
+      // is not needed and may move keyboard focus away from the page.
+      if (message.windowId !== windowId) {
+        try {
+          await browser.windows.update(message.windowId, { focused: true });
+        } catch {
+          // Not supported or the window is gone; the tab is active either way.
+        }
       }
       return;
+    }
     case 'tabs.open':
       return openUrl(sender, message.url, message.where);
     case 'ui.omnibar':
       if (sender.tab?.id !== undefined) await browser.tabs.sendMessage(sender.tab.id, message, { frameId: 0 });
       return;
+  }
+}
+
+// Safari does not run content scripts in tabs that were already open when
+// the extension was installed or updated (every rebuild is an update), so
+// those tabs would have no MyKeys until reloaded. Inject it now; a copy that
+// is still running keeps going and the new one stays idle (see the ping in
+// content/index.ts).
+browser.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason !== 'install' && reason !== 'update') return;
+  void injectIntoOpenTabs();
+});
+
+async function injectIntoOpenTabs(): Promise<void> {
+  for (const tab of await browser.tabs.query({})) {
+    if (tab.id === undefined || !/^(https?|file):/.test(tab.url ?? '')) continue;
+    browser.scripting
+      .executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['dist/content.js'] })
+      .catch((error: unknown) => console.warn('mykeys: could not inject into', tab.url, error));
   }
 }
 

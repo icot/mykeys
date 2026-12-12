@@ -14,7 +14,8 @@
   "permissions": [
     "storage",
     "tabs",
-    "clipboardWrite"
+    "clipboardWrite",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"

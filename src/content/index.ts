@@ -17,12 +17,6 @@ import { trackClicks } from './scroll.ts';
 import { initState, siteDisabled, state } from './state.ts';
 import { hideToast, isUiEvent, setStatus } from './ui.ts';
 
-declare global {
-  interface Window {
-    __mykeysLoaded?: boolean;
-  }
-}
-
 /** event.code values of keydowns MyKeys cancelled; their keyup is hidden from the page too. */
 const cancelledCodes = new Set<string>();
 
@@ -126,7 +120,21 @@ function main(): void {
   });
 }
 
-if (!window.__mykeysLoaded) {
-  window.__mykeysLoaded = true;
+// One running copy per frame. The background injects content.js again into
+// open tabs after an install or update; a copy that is still running
+// answers the ping by cancelling it, and the new copy then stays idle. A
+// flag on window is not used because it can outlive the copy that set it
+// (Safari may tear down an old copy's listeners when the extension is
+// replaced), which would leave the tab without MyKeys until a reload.
+// Events on window reach listeners in every JS world, so the ping also
+// works if Safari gives the new copy a fresh world.
+const PING = 'mykeys-ping';
+
+function anotherCopyRunning(): boolean {
+  return !window.dispatchEvent(new Event(PING, { cancelable: true }));
+}
+
+if (!anotherCopyRunning()) {
+  window.addEventListener(PING, (e) => e.preventDefault());
   main();
 }

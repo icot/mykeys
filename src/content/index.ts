@@ -117,7 +117,11 @@ function main(): void {
   installAutofocusBlocker();
   trackClicks();
   onModeChange(updateStatus);
-  browser.runtime.onMessage.addListener((message: unknown) => {
+  browser.runtime.onMessage.addListener((message: unknown, sender: browser.runtime.MessageSender) => {
+    // On the settings page this script runs as an extension page and also
+    // receives runtime.sendMessage calls from content scripts in other tabs
+    // (sender.tab set). Only the background's forwarded request counts.
+    if (sender.tab !== undefined) return;
     if (isMessage(message) && message.type === 'ui.omnibar' && window === window.top) openOmnibar(message.kind);
   });
 }

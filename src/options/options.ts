@@ -59,7 +59,7 @@ function commandRows(): string[][] {
 async function main(): Promise<void> {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
-  document.adoptedStyleSheets = [sheet];
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   const config = await loadConfig();
   const root = document.getElementById('root')!;
 

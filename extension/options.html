@@ -7,5 +7,7 @@
 <body>
   <div id="root"></div>
   <script src="dist/options.js"></script>
+  <!-- Safari runs no content scripts in extension pages; load it so MyKeys keys work here too. -->
+  <script src="dist/content.js"></script>
 </body>
 </html>

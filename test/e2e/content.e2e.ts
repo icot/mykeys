@@ -47,7 +47,11 @@ function stub({ keymapText, tabs }: { keymapText: string; tabs: unknown }): void
         (w.__sent as unknown[]).push(m);
         return m.type === 'tabs.list' ? tabs : undefined;
       },
-      onMessage: { addListener() {} },
+      onMessage: {
+        addListener(fn: unknown) {
+          ((w.__onMessage ??= []) as unknown[]).push(fn);
+        },
+      },
     },
   };
   Object.defineProperty(navigator, 'clipboard', {
@@ -228,6 +232,18 @@ describe('normal mode', () => {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'auto');
   });
 
+  test('only the background (no sender.tab) can open the omnibar by message', async () => {
+    const deliver = (sender: object) =>
+      page.evaluate((s) => {
+        const listeners = (window as unknown as { __onMessage: Array<(m: unknown, s: unknown) => void> }).__onMessage;
+        for (const fn of listeners) fn({ type: 'ui.omnibar', kind: 'openNew' }, s);
+      }, sender);
+    await deliver({ tab: { id: 5 }, frameId: 3 });
+    assert.equal(await uiCount('.omnibar'), 0);
+    await deliver({ id: 'mykeys' });
+    assert.equal(await uiCount('.omnibar'), 1);
+  });
+
   test('Alt-s disables the site except for Alt-s itself', async () => {
     const stored = () =>
       page.evaluate(() => (window as unknown as { browser: { storage: { local: { dump(): Record<string, unknown> } } } }).browser.storage.local.dump().disabledSites);
@@ -402,6 +418,9 @@ describe('extension pages', () => {
     await options.goto(`${baseUrl}/extension/options.html`);
     await options.waitForSelector('.problems li');
     assert.deepEqual(await options.locator('.problems li').allTextContents(), ['Line 2: error: unknown command "nope"']);
+    // A click first: content.js runs here too, and its autofocus blocker blurs
+    // fields focused by script (as fill() does) before the user interacts.
+    await options.click('#keymap');
     await options.fill('#keymap', 'map J tabNext');
     await options.fill('#sites', 'mail.example.com\n\n# comment');
     await options.click('button');
@@ -411,6 +430,21 @@ describe('extension pages', () => {
     );
     assert.deepEqual(stored, { keymapText: 'map J tabNext', disabledSites: ['mail.example.com'] });
     assert.equal(await options.locator('.problems li').count(), 0);
+    await options.close();
+  });
+
+  test('MyKeys keys work on the options page, but not while typing in its fields', async () => {
+    const options = await browser.newPage();
+    await options.addInitScript(stub, { keymapText: '', tabs: TABS });
+    await options.goto(`${baseUrl}/extension/options.html`);
+    await options.waitForSelector('#keymap');
+    await options.click('#keymap');
+    await options.keyboard.type('x');
+    await options.keyboard.press('Escape');
+    await options.keyboard.press('x');
+    const messages = await options.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
+    assert.deepEqual(messages, [{ type: 'tabs.close' }]);
+    assert.equal(await options.inputValue('#keymap'), 'x');
     await options.close();
   });
 });

@@ -76,6 +76,17 @@ browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
   });
 });
 
+/**
+ * The tab a message came from. Safari may leave sender.tab unset for
+ * extension pages (the settings page, the popup); use the active tab of the
+ * focused window then.
+ */
+async function senderTab(sender: browser.runtime.MessageSender): Promise<browser.tabs.Tab | undefined> {
+  if (sender.tab) return sender.tab;
+  const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
+}
+
 async function currentWindowId(sender: browser.runtime.MessageSender): Promise<number | null> {
   if (sender.tab?.windowId !== undefined) return sender.tab.windowId;
   const win = await browser.windows.getLastFocused();
@@ -104,7 +115,7 @@ async function listTabs(sender: browser.runtime.MessageSender): Promise<TabList>
 }
 
 async function activateRelative(sender: browser.runtime.MessageSender, delta: number): Promise<void> {
-  const current = sender.tab;
+  const current = await senderTab(sender);
   if (!current) return;
   const tabs = (await browser.tabs.query({ windowId: current.windowId })).sort((a, b) => a.index - b.index);
   const i = tabs.findIndex((t) => t.id === current.id);
@@ -138,7 +149,7 @@ async function reopen(): Promise<void> {
 }
 
 async function openUrl(sender: browser.runtime.MessageSender, url: string, where: 'current' | 'new' | 'background'): Promise<void> {
-  const current = sender.tab;
+  const current = await senderTab(sender);
   if (where === 'current' && current?.id !== undefined) {
     await browser.tabs.update(current.id, { url });
     return;
@@ -159,9 +170,11 @@ async function handle(message: Message, sender: browser.runtime.MessageSender): 
   switch (message.type) {
     case 'tabs.activateRelative':
       return activateRelative(sender, message.delta);
-    case 'tabs.close':
-      if (sender.tab?.id !== undefined) await browser.tabs.remove(sender.tab.id);
+    case 'tabs.close': {
+      const tab = await senderTab(sender);
+      if (tab?.id !== undefined) await browser.tabs.remove(tab.id);
       return;
+    }
     case 'tabs.reopen':
       return reopen();
     case 'tabs.list':

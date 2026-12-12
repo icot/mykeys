@@ -1,0 +1,22 @@
+{
+  "name": "mykeys",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Surfingkeys-style keyboard browsing for Safari",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc -p .",
+    "test": "node --test 'test/**/*.test.ts'",
+    "test:e2e": "npm run build && node --test 'test/e2e/*.e2e.ts'",
+    "app": "npm run build && scripts/app.sh"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
+    "typescript": "^7.0.2"
+  }
+}

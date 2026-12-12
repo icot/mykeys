@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "MyKeys",
+  "version": "0.1.0",
+  "description": "Keyboard-only browsing: scrolling, link hints, tab switching, find and visual mode.",
+  "icons": { "48": "icons/border-48.png" },
+  "permissions": ["storage", "tabs", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "dist/background.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["dist/content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "options_ui": { "page": "options.html" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MyKeys tab switcher",
+    "default_icon": { "48": "icons/border-48.png" }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Period", "mac": "Command+Period" },
+      "description": "Open tab switcher"
+    }
+  }
+}

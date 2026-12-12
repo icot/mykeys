@@ -1,0 +1,416 @@
+// End-to-end tests: loads extension/dist/content.js into test/fixtures/page.html
+// in Playwright's WebKit with a stub `browser` API, then presses real keys.
+// Run with `npm run test:e2e` (builds first).
+
+import { after, before, beforeEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import { join } from 'node:path';
+import { type Browser, type Page, webkit } from 'playwright';
+
+const ROOT = join(import.meta.dirname, '..', '..');
+const KEYMAP = 'set smoothScroll false\nset blurAutofocus true';
+
+const TABS = {
+  currentWindowId: 1,
+  tabs: [
+    { id: 11, windowId: 1, title: 'Fixture', url: 'http://localhost/page.html', active: true, mru: -1 },
+    { id: 12, windowId: 1, title: 'GitHub', url: 'https://github.com', active: false, mru: 0 },
+    { id: 13, windowId: 2, title: 'Docs', url: 'https://docs.example.com', active: true, mru: 1 },
+  ],
+};
+
+let server: Server;
+let baseUrl: string;
+let browser: Browser;
+let page: Page;
+let contentJs: string;
+
+function stub({ keymapText, tabs }: { keymapText: string; tabs: unknown }): void {
+  const w = window as unknown as Record<string, unknown>;
+  w.__MYKEYS_TEST__ = true;
+  w.__sent = [];
+  w.__clipboard = null;
+  const storage: Record<string, unknown> = { keymapText };
+  w.browser = {
+    storage: {
+      local: {
+        get: async () => ({ ...storage }),
+        set: async (o: Record<string, unknown>) => Object.assign(storage, o),
+        dump: () => storage,
+      },
+      onChanged: { addListener() {} },
+    },
+    runtime: {
+      sendMessage: async (m: { type: string }) => {
+        (w.__sent as unknown[]).push(m);
+        return m.type === 'tabs.list' ? tabs : undefined;
+      },
+      onMessage: { addListener() {} },
+    },
+  };
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      writeText: async (t: string) => {
+        w.__clipboard = t;
+      },
+    },
+  });
+}
+
+before(async () => {
+  contentJs = await readFile(join(ROOT, 'extension/dist/content.js'), 'utf8');
+  server = createServer(async (req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    const file = path.startsWith('/extension/') ? join(ROOT, path) : join(ROOT, 'test/fixtures', path);
+    const type = file.endsWith('.js') ? 'text/javascript' : 'text/html';
+    try {
+      res.writeHead(200, { 'content-type': type }).end(await readFile(file));
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  browser = await webkit.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+beforeEach(async () => {
+  await page?.close();
+  page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.addInitScript(stub, { keymapText: KEYMAP, tabs: TABS });
+  await page.addInitScript({ content: contentJs });
+  await page.goto(`${baseUrl}/page.html`);
+  await page.waitForLoadState('load');
+  await page.waitForTimeout(50);
+});
+
+const scrollY = () => page.evaluate(() => window.scrollY);
+const sent = () => page.evaluate(() => (window as unknown as { __sent: Array<Record<string, unknown>> }).__sent);
+const pageKeys = () => page.evaluate(() => (window as unknown as { __pageKeys: string[] }).__pageKeys);
+
+/** Hint label shown nearest to the element matching `selector` (in the top document). */
+async function labelFor(selector: string, frameSelector?: string): Promise<string> {
+  return page.evaluate(
+    ([sel, frameSel]) => {
+      let rect: DOMRect;
+      if (frameSel) {
+        const frame = document.querySelector(frameSel) as HTMLIFrameElement;
+        const fr = frame.getBoundingClientRect();
+        const r = frame.contentDocument!.querySelector(sel)!.getBoundingClientRect();
+        rect = new DOMRect(r.left + fr.left + frame.clientLeft, r.top + fr.top + frame.clientTop, r.width, r.height);
+      } else {
+        rect = document.querySelector(sel)!.getBoundingClientRect();
+      }
+      const hints = [...document.querySelector('mykeys-ui')!.shadowRoot!.querySelectorAll<HTMLElement>('.hint')];
+      let best = '';
+      let bestDist = Infinity;
+      for (const h of hints) {
+        if (h.style.display === 'none') continue;
+        const d = Math.hypot(parseFloat(h.style.left) - Math.max(0, rect.left), parseFloat(h.style.top) - Math.max(0, rect.top));
+        if (d < bestDist) {
+          bestDist = d;
+          best = h.textContent!;
+        }
+      }
+      if (bestDist > 4) throw new Error(`no hint at ${sel} (closest ${best} at ${bestDist}px)`);
+      return best;
+    },
+    [selector, frameSelector] as const,
+  );
+}
+
+const uiCount = (selector: string) =>
+  page.evaluate((s) => document.querySelector('mykeys-ui')?.shadowRoot?.querySelectorAll(s).length ?? 0, selector);
+
+describe('normal mode', () => {
+  test('autofocused input is blurred on load', async () => {
+    assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'auto');
+  });
+
+  test('j/k scroll by scrollStep and counts multiply', async () => {
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 70);
+    await page.keyboard.type('3j');
+    assert.equal(await scrollY(), 280);
+    await page.keyboard.press('k');
+    assert.equal(await scrollY(), 210);
+  });
+
+  test('gg and G', async () => {
+    await page.keyboard.press('Shift+G');
+    const max = await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight);
+    assert.equal(await scrollY(), max);
+    await page.keyboard.type('gg');
+    assert.equal(await scrollY(), 0);
+  });
+
+  test('handled keys never reach the page; unhandled keys do', async () => {
+    await page.keyboard.press('j');
+    await page.keyboard.press('q');
+    assert.deepEqual(await pageKeys(), ['q']);
+  });
+
+  test('typing in an input does not trigger commands; Esc leaves the input', async () => {
+    await page.click('#ta');
+    await page.keyboard.type('jjk');
+    assert.equal(await page.inputValue('#ta'), 'jjk');
+    assert.equal(await scrollY(), 0);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement?.id ?? ''), '');
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 70);
+  });
+
+  test('j scrolls the clicked scrollable element', async () => {
+    await page.click('#scroller');
+    await page.keyboard.press('j');
+    assert.equal(await page.evaluate(() => document.querySelector('#scroller')!.scrollTop), 70);
+    assert.equal(await scrollY(), 0);
+  });
+
+  test('pass-through mode sends keys to the page until Esc', async () => {
+    await page.keyboard.press('Alt+i');
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 0);
+    assert.ok((await pageKeys()).includes('j'));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 70);
+  });
+
+  test('yy copies the URL', async () => {
+    await page.keyboard.type('yy');
+    await page.waitForTimeout(20);
+    assert.equal(await page.evaluate(() => (window as unknown as { __clipboard: string }).__clipboard), `${baseUrl}/page.html`);
+  });
+
+  test('? shows help, Esc closes it', async () => {
+    await page.keyboard.press('?');
+    assert.equal(await uiCount('.help'), 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await uiCount('.help'), 0);
+  });
+
+  test('tab commands send messages', async () => {
+    await page.keyboard.press('Shift+E');
+    await page.keyboard.type('2');
+    await page.keyboard.press('Shift+R');
+    await page.keyboard.press('x');
+    await page.keyboard.press('Shift+X');
+    assert.deepEqual(await sent(), [
+      { type: 'tabs.activateRelative', delta: -1 },
+      { type: 'tabs.activateRelative', delta: 2 },
+      { type: 'tabs.close' },
+      { type: 'tabs.reopen' },
+    ]);
+  });
+
+  test('cs switches the scroll target to the next scrollable element', async () => {
+    await page.keyboard.type('cs');
+    await page.keyboard.press('j');
+    assert.equal(await page.evaluate(() => document.querySelector('#scroller')!.scrollTop), 70);
+    assert.equal(await scrollY(), 0);
+    await page.keyboard.type('cs');
+    await page.keyboard.press('j');
+    assert.equal(await scrollY(), 70);
+  });
+
+  test('gi focuses the first input', async () => {
+    await page.keyboard.type('gi');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'auto');
+  });
+
+  test('Alt-s disables the site except for Alt-s itself', async () => {
+    const stored = () =>
+      page.evaluate(() => (window as unknown as { browser: { storage: { local: { dump(): Record<string, unknown> } } } }).browser.storage.local.dump().disabledSites);
+    await page.keyboard.press('Alt+s');
+    assert.deepEqual(await stored(), ['127.0.0.1']);
+  });
+});
+
+describe('hints', () => {
+  test('f labels visible clickables, not covered ones, and clicks the chosen one', async () => {
+    await page.keyboard.press('f');
+    assert.ok((await uiCount('.hint')) >= 6);
+    await assert.rejects(labelFor('#covered'));
+    const label = await labelFor('#btn');
+    await page.keyboard.type(label);
+    assert.equal(await page.evaluate(() => (window as unknown as { __clicked: string }).__clicked), 'btn');
+    assert.equal(await uiCount('.hint'), 0);
+  });
+
+  test('cursor:pointer elements and same-origin iframe links get hints', async () => {
+    await page.keyboard.press('f');
+    const pointer = await labelFor('#pointer');
+    await labelFor('#inner', '#frame');
+    await page.keyboard.type(pointer);
+    assert.equal(await page.evaluate(() => (window as unknown as { __clicked: string }).__clicked), 'pointer');
+  });
+
+  test('iframe link click', async () => {
+    await page.keyboard.press('f');
+    await page.keyboard.type(await labelFor('#inner', '#frame'));
+    assert.equal(await page.evaluate(() => (window as unknown as { __clicked: string }).__clicked), 'inner');
+  });
+
+  test('F opens a link in a new tab through the background', async () => {
+    await page.keyboard.press('Shift+F');
+    await page.keyboard.type(await labelFor('#link2'));
+    assert.deepEqual(await sent(), [{ type: 'tabs.open', url: 'https://example.com/two', where: 'new' }]);
+  });
+
+  test('yf copies a link; Esc cancels hints', async () => {
+    await page.keyboard.type('yf');
+    await page.keyboard.type(await labelFor('#link1'));
+    await page.waitForTimeout(20);
+    assert.equal(await page.evaluate(() => (window as unknown as { __clipboard: string }).__clipboard), `${baseUrl}/page.html#one`);
+    await page.keyboard.press('f');
+    await page.keyboard.press('Escape');
+    assert.equal(await uiCount('.hint'), 0);
+  });
+
+  test('i focuses an input', async () => {
+    await page.keyboard.press('i');
+    await page.keyboard.type(await labelFor('#ta'));
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'ta');
+  });
+});
+
+describe('find and visual mode', () => {
+  test('/ highlights matches, including one split across nodes; n moves', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type('needle');
+    await page.keyboard.press('Enter');
+    const total = await page.evaluate(() => CSS.highlights.get('mykeys-find')?.size);
+    assert.equal(total, 4);
+    const current = () => page.evaluate(() => [...CSS.highlights.get('mykeys-find-current')!][0]!.toString());
+    assert.equal(await current(), 'needle');
+    await page.keyboard.press('n');
+    await page.keyboard.press('n');
+    assert.equal(await current(), 'needle');
+    // Typed text never reached the page.
+    assert.deepEqual(await pageKeys(), []);
+  });
+
+  test('Esc in the find bar clears highlights', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type('fox');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => CSS.highlights.has('mykeys-find')), false);
+  });
+
+  test('v after find starts at the match; v + e selects; y copies', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type('quick');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('v');
+    assert.equal(await uiCount('.caret'), 1);
+    await page.keyboard.press('v');
+    await page.keyboard.press('e');
+    await page.keyboard.press('e');
+    const selected = await page.evaluate(() => getSelection()!.toString());
+    assert.equal(selected, 'quick brown');
+    await page.keyboard.press('y');
+    await page.waitForTimeout(20);
+    assert.equal(await page.evaluate(() => (window as unknown as { __clipboard: string }).__clipboard), 'quick brown');
+    assert.equal(await uiCount('.caret'), 0);
+  });
+
+  test('v without a selection shows text hints', async () => {
+    await page.keyboard.press('v');
+    assert.ok((await uiCount('.hint.text')) >= 3);
+    await page.keyboard.press('Escape');
+  });
+
+  test('picking a text hint puts the caret at that block', async () => {
+    await page.keyboard.press('v');
+    await page.keyboard.type(await labelFor('#text2'));
+    await page.keyboard.press('v');
+    await page.keyboard.press('e');
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), 'Split');
+  });
+});
+
+describe('omnibar', () => {
+  test('T lists tabs MRU-first with the previous tab preselected; typing filters; Enter activates', async () => {
+    await page.keyboard.press('Shift+T');
+    await page.waitForTimeout(20);
+    const titles = await page.evaluate(() =>
+      [...document.querySelector('mykeys-ui')!.shadowRoot!.querySelectorAll('.mk-item .mk-title')].map((e) => e.textContent),
+    );
+    assert.deepEqual(titles, ['Fixture', 'GitHub', 'Docs']);
+    assert.equal(await page.evaluate(() => document.querySelector('mykeys-ui')!.shadowRoot!.querySelector('.mk-selected .mk-title')!.textContent), 'GitHub');
+    await page.keyboard.type('docs');
+    const state = await page.evaluate(() => {
+      const sr = document.querySelector('mykeys-ui')!.shadowRoot!;
+      return {
+        value: (sr.querySelector('.mk-query') as HTMLInputElement).value,
+        focused: sr.activeElement?.className ?? document.activeElement?.tagName,
+        items: sr.querySelectorAll('.mk-item').length,
+      };
+    });
+    assert.deepEqual(state, { value: 'docs', focused: 'mk-query', items: 1 });
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.activate', tabId: 13, windowId: 2 });
+    assert.equal(await uiCount('.omnibar'), 0);
+    // Bare modifier presses (the Shift of Shift+T) are not MyKeys keys and do reach the page.
+    assert.deepEqual((await pageKeys()).filter((k) => k !== 'Shift'), []);
+  });
+
+  test('t opens a URL or a search', async () => {
+    await page.keyboard.press('t');
+    await page.keyboard.type('example.com');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('go');
+    await page.keyboard.type('two words');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await sent(), [
+      { type: 'tabs.open', url: 'https://example.com', where: 'new' },
+      { type: 'tabs.open', url: 'https://www.google.com/search?q=two%20words', where: 'current' },
+    ]);
+  });
+});
+
+describe('extension pages', () => {
+  test('popup lists tabs and switches on Enter', async () => {
+    const popup = await browser.newPage();
+    await popup.addInitScript(stub, { keymapText: '', tabs: TABS });
+    await popup.goto(`${baseUrl}/extension/popup.html`);
+    await popup.waitForSelector('.mk-item');
+    assert.equal(await popup.locator('.mk-item').count(), 3);
+    assert.equal(await popup.locator('.mk-window-badge').textContent(), 'win 2');
+    await popup.keyboard.type('gith');
+    assert.equal(await popup.locator('.mk-item').count(), 1);
+    assert.equal(await popup.locator('.mk-match').first().textContent(), 'GitH');
+    await popup.keyboard.press('Enter');
+    const messages = await popup.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
+    assert.deepEqual(messages.at(-1), { type: 'tabs.activate', tabId: 12, windowId: 1 });
+    await popup.close();
+  });
+
+  test('options page reports keymap problems with line numbers and saves', async () => {
+    const options = await browser.newPage();
+    await options.addInitScript(stub, { keymapText: 'map J tabNext\nmap q nope', tabs: TABS });
+    await options.goto(`${baseUrl}/extension/options.html`);
+    await options.waitForSelector('.problems li');
+    assert.deepEqual(await options.locator('.problems li').allTextContents(), ['Line 2: error: unknown command "nope"']);
+    await options.fill('#keymap', 'map J tabNext');
+    await options.fill('#sites', 'mail.example.com\n\n# comment');
+    await options.click('button');
+    await options.waitForSelector('.save-status:has-text("Saved")');
+    const stored = await options.evaluate(() =>
+      (window as unknown as { browser: { storage: { local: { dump(): Record<string, unknown> } } } }).browser.storage.local.dump(),
+    );
+    assert.deepEqual(stored, { keymapText: 'map J tabNext', disabledSites: ['mail.example.com'] });
+    assert.equal(await options.locator('.problems li').count(), 0);
+    await options.close();
+  });
+});

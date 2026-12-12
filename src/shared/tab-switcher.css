@@ -1,0 +1,165 @@
+/* Ported from altMx popup.css. Classes carry an mk- prefix because the same
+   view is mounted in the toolbar popup and in web pages. */
+
+.mk-palette {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-height: 400px;
+  background: #1a1b26;
+  color: #c0caf5;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
+  font-size: 13px;
+  text-align: left;
+  overflow: hidden;
+}
+
+.mk-palette * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+.mk-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #292e42;
+  background: #1a1b26;
+  flex-shrink: 0;
+}
+
+.mk-prompt {
+  color: #7aa2f7;
+  font-weight: bold;
+  user-select: none;
+}
+
+.mk-query {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #c0caf5;
+  font-family: inherit;
+  font-size: 13px;
+  caret-color: #7aa2f7;
+}
+
+.mk-query::placeholder {
+  color: #565f89;
+}
+
+.mk-count {
+  color: #565f89;
+  font-size: 11px;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.mk-results {
+  list-style: none;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.mk-results:empty {
+  display: none;
+}
+
+.mk-results::-webkit-scrollbar {
+  width: 4px;
+}
+
+.mk-results::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mk-results::-webkit-scrollbar-thumb {
+  background: #292e42;
+  border-radius: 2px;
+}
+
+.mk-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+
+.mk-item:hover,
+.mk-item.mk-selected {
+  background: #24283b;
+  border-left-color: #7aa2f7;
+}
+
+.mk-item.mk-selected .mk-title {
+  color: #7aa2f7;
+}
+
+.mk-favicon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.mk-favicon-placeholder {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background: #292e42;
+  border-radius: 2px;
+}
+
+.mk-tab-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  flex: 1;
+}
+
+.mk-title {
+  color: #c0caf5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-url {
+  color: #565f89;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-match {
+  color: #e0af68;
+  font-weight: bold;
+}
+
+.mk-current-badge {
+  font-size: 10px;
+  color: #9ece6a;
+  background: #1a2a1a;
+  border: 1px solid #9ece6a;
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+.mk-window-badge {
+  font-size: 10px;
+  color: #565f89;
+  background: #1e2030;
+  border: 1px solid #292e42;
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}

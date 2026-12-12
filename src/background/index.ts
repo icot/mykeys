@@ -1,0 +1,195 @@
+// Background service worker: tab operations the content script cannot do.
+//
+// Safari can stop the worker when idle, so the most-recently-used order, the
+// closed-tab stack and the last known URL of each tab are kept in
+// browser.storage.session (cleared when Safari quits).
+
+import { type Message, type TabInfo, type TabList, isMessage } from '../shared/messages.ts';
+import { type ClosedTab, popClosed, pushClosed, touchMru } from './closed-tabs.ts';
+
+interface KnownTab {
+  url: string;
+  windowId: number;
+  index: number;
+}
+
+interface SessionState {
+  mru: number[];
+  closed: ClosedTab[];
+  tabs: Record<string, KnownTab>;
+}
+
+const session = browser.storage.session as browser.storage.StorageArea | undefined;
+let statePromise: Promise<SessionState> | null = null;
+
+async function loadState(): Promise<SessionState> {
+  const stored = session ? ((await session.get('state')).state as SessionState | undefined) : undefined;
+  const state: SessionState = stored ?? { mru: [], closed: [], tabs: {} };
+  for (const tab of await browser.tabs.query({})) {
+    if (tab.id !== undefined) state.tabs[tab.id] = known(tab);
+  }
+  return state;
+}
+
+function getState(): Promise<SessionState> {
+  statePromise ??= loadState();
+  return statePromise;
+}
+
+async function update(fn: (s: SessionState) => void): Promise<void> {
+  const state = await getState();
+  fn(state);
+  if (session) await session.set({ state });
+}
+
+function known(tab: browser.tabs.Tab): KnownTab {
+  return { url: tab.url ?? '', windowId: tab.windowId ?? -1, index: tab.index };
+}
+
+browser.tabs.onActivated.addListener(({ tabId }) => {
+  void update((s) => {
+    s.mru = touchMru(s.mru, tabId);
+  });
+});
+
+browser.tabs.onCreated.addListener((tab) => {
+  if (tab.id === undefined) return;
+  const id = tab.id;
+  void update((s) => {
+    s.tabs[id] = known(tab);
+  });
+});
+
+browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url === undefined) return;
+  void update((s) => {
+    s.tabs[tabId] = known(tab);
+  });
+});
+
+browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
+  void update((s) => {
+    const tab = s.tabs[tabId];
+    if (tab) s.closed = pushClosed(s.closed, { ...tab, windowId: removeInfo.windowId });
+    delete s.tabs[tabId];
+    s.mru = s.mru.filter((id) => id !== tabId);
+  });
+});
+
+async function currentWindowId(sender: browser.runtime.MessageSender): Promise<number | null> {
+  if (sender.tab?.windowId !== undefined) return sender.tab.windowId;
+  const win = await browser.windows.getLastFocused();
+  return win.id ?? null;
+}
+
+async function listTabs(sender: browser.runtime.MessageSender): Promise<TabList> {
+  const [tabs, state, windowId] = await Promise.all([browser.tabs.query({}), getState(), currentWindowId(sender)]);
+  const rank = new Map(state.mru.map((id, i) => [id, i]));
+  const infos: TabInfo[] = [];
+  for (const t of tabs) {
+    if (t.id === undefined || t.windowId === undefined) continue;
+    const isCurrent = t.active && t.windowId === windowId;
+    infos.push({
+      id: t.id,
+      windowId: t.windowId,
+      title: t.title ?? '',
+      url: t.url ?? '',
+      favIconUrl: t.favIconUrl,
+      active: t.active,
+      // The current tab always ranks first, even if the worker missed its activation.
+      mru: isCurrent ? -1 : (rank.get(t.id) ?? 1000 + t.index),
+    });
+  }
+  return { tabs: infos, currentWindowId: windowId };
+}
+
+async function activateRelative(sender: browser.runtime.MessageSender, delta: number): Promise<void> {
+  const current = sender.tab;
+  if (!current) return;
+  const tabs = (await browser.tabs.query({ windowId: current.windowId })).sort((a, b) => a.index - b.index);
+  const i = tabs.findIndex((t) => t.id === current.id);
+  const n = tabs.length;
+  const target = tabs[(((i + delta) % n) + n) % n];
+  if (target?.id !== undefined) await browser.tabs.update(target.id, { active: true });
+}
+
+async function reopen(): Promise<void> {
+  const sessions = (browser as { sessions?: typeof browser.sessions }).sessions;
+  if (typeof sessions?.restore === 'function') {
+    try {
+      await sessions.restore();
+      return;
+    } catch {
+      // Fall back to the stack below.
+    }
+  }
+  let tab: ClosedTab | undefined;
+  await update((s) => {
+    const popped = popClosed(s.closed);
+    tab = popped.tab;
+    s.closed = popped.rest;
+  });
+  if (!tab) return;
+  try {
+    await browser.tabs.create({ url: tab.url, windowId: tab.windowId, index: tab.index });
+  } catch {
+    await browser.tabs.create({ url: tab.url });
+  }
+}
+
+async function openUrl(sender: browser.runtime.MessageSender, url: string, where: 'current' | 'new' | 'background'): Promise<void> {
+  const current = sender.tab;
+  if (where === 'current' && current?.id !== undefined) {
+    await browser.tabs.update(current.id, { url });
+    return;
+  }
+  const active = where !== 'background';
+  if (!current) {
+    await browser.tabs.create({ url, active });
+    return;
+  }
+  try {
+    await browser.tabs.create({ url, active, windowId: current.windowId, index: current.index + 1, openerTabId: current.id });
+  } catch {
+    await browser.tabs.create({ url, active });
+  }
+}
+
+async function handle(message: Message, sender: browser.runtime.MessageSender): Promise<unknown> {
+  switch (message.type) {
+    case 'tabs.activateRelative':
+      return activateRelative(sender, message.delta);
+    case 'tabs.close':
+      if (sender.tab?.id !== undefined) await browser.tabs.remove(sender.tab.id);
+      return;
+    case 'tabs.reopen':
+      return reopen();
+    case 'tabs.list':
+      return listTabs(sender);
+    case 'tabs.activate':
+      await browser.tabs.update(message.tabId, { active: true });
+      try {
+        await browser.windows.update(message.windowId, { focused: true });
+      } catch {
+        // Not supported or the window is gone; the tab is active either way.
+      }
+      return;
+    case 'tabs.open':
+      return openUrl(sender, message.url, message.where);
+    case 'ui.omnibar':
+      if (sender.tab?.id !== undefined) await browser.tabs.sendMessage(sender.tab.id, message, { frameId: 0 });
+      return;
+  }
+}
+
+browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  if (!isMessage(message)) return false;
+  handle(message, sender).then(
+    (response) => sendResponse(response),
+    (error: unknown) => {
+      console.error('mykeys:', message.type, error);
+      sendResponse(undefined);
+    },
+  );
+  return true;
+});

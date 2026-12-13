@@ -2,7 +2,7 @@
 
 Keyboard-only browsing for Safari, modelled on the Firefox extension
 Surfingkeys: scroll, follow links through hint labels, switch tabs, find text
-and select it without the mouse. The tab switcher (`T`, and the toolbar popup)
+and select it without the mouse. The tab switcher (`t`, and the toolbar popup)
 is ported from altMx.
 
 ## Build and install
@@ -58,8 +58,8 @@ Press `?` on any page for the current list. Defaults:
 | `i` / `gi` | Focus an input (hints) / the first input |
 | `E` `R` | Previous / next tab |
 | `x` / `X` | Close tab / reopen closed tab |
-| `T` | Fuzzy tab switcher; also opens URLs and searches (below) |
-| `t` | Tab switcher with `%` typed: open a URL or search in a new tab |
+| `t` | Fuzzy tab switcher; also opens URLs and searches (below) |
+| `T` | Tab switcher with `%` typed: open a URL or search in a new tab |
 | `go` | Open a URL or search in this tab |
 | `/` `n` `N` | Find, next match, previous match |
 | `v` | Caret / visual selection mode (`y` copies) |
@@ -75,7 +75,7 @@ In the tab switcher, Enter switches to the selected tab. When no tab matches
 the text, the list shows one row instead, "Open <url>" or "Search <text>", and
 Enter opens it in a new tab. A query that starts with `%` (`%example.com`,
 `% two words`) lists only that row, so it opens the text even when a tab
-matches. `t` opens the switcher with `% ` already typed; delete the `%` to
+matches. `T` opens the switcher with `% ` already typed; delete the `%` to
 search tabs instead. Text without spaces that looks like a host (`example.com`,
 `localhost:3000`, an IP address) or has a scheme opens as a URL; anything else
 goes to `searchEngine`.

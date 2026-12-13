@@ -32,9 +32,9 @@ map E tabPrevious
 map R tabNext
 map x tabClose
 map X tabReopen
-map t openUrlNewTab
+map t tabSwitcher
 map go openUrlCurrentTab
-map T tabSwitcher
+map T openUrlNewTab
 
 # Find and visual mode
 map / find

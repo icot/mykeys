@@ -370,8 +370,8 @@ describe('find and visual mode', () => {
 });
 
 describe('omnibar', () => {
-  test('T lists tabs MRU-first with the previous tab preselected; typing filters; Enter activates', async () => {
-    await page.keyboard.press('Shift+T');
+  test('t lists tabs MRU-first with the previous tab preselected; typing filters; Enter activates', async () => {
+    await page.keyboard.press('t');
     await page.waitForTimeout(20);
     const titles = await page.evaluate(() =>
       [...document.querySelector('mykeys-ui')!.shadowRoot!.querySelectorAll('.mk-item .mk-title')].map((e) => e.textContent),
@@ -391,12 +391,11 @@ describe('omnibar', () => {
     await page.keyboard.press('Enter');
     assert.deepEqual((await sent()).at(-1), { type: 'tabs.activate', tabId: 13, windowId: 2 });
     assert.equal(await uiCount('.omnibar'), 0);
-    // Bare modifier presses (the Shift of Shift+T) are not MyKeys keys and do reach the page.
-    assert.deepEqual((await pageKeys()).filter((k) => k !== 'Shift'), []);
+    assert.deepEqual(await pageKeys(), []);
   });
 
-  test('t opens the switcher with % typed; Enter opens the text in a new tab even when a tab matches', async () => {
-    await page.keyboard.press('t');
+  test('T opens the switcher with % typed; Enter opens the text in a new tab even when a tab matches', async () => {
+    await page.keyboard.press('Shift+T');
     await page.waitForTimeout(20);
     assert.equal(await switcherQuery(), '% ');
     assert.deepEqual(await switcherRows(), []);
@@ -408,24 +407,24 @@ describe('omnibar', () => {
     assert.equal(await uiCount('.omnibar'), 0);
   });
 
-  test('t searches text that is not a URL', async () => {
-    await page.keyboard.press('t');
+  test('T searches text that is not a URL', async () => {
+    await page.keyboard.press('Shift+T');
     await page.keyboard.type('two words');
     assert.deepEqual(await switcherRows(), ['open: Search two words']);
     await page.keyboard.press('Enter');
     assert.deepEqual((await sent()).at(-1), { type: 'tabs.open', url: 'https://www.google.com/search?q=two%20words', where: 'new' });
   });
 
-  test('deleting the % turns t into the tab search', async () => {
-    await page.keyboard.press('t');
+  test('deleting the % turns T into the tab search', async () => {
+    await page.keyboard.press('Shift+T');
     await page.waitForTimeout(20);
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Backspace');
     assert.deepEqual(await switcherRows(), ['Fixture', 'GitHub', 'Docs']);
   });
 
-  test('T opens a pattern that matches no tab', async () => {
-    await page.keyboard.press('Shift+T');
+  test('t opens a pattern that matches no tab', async () => {
+    await page.keyboard.press('t');
     await page.waitForTimeout(20);
     await page.keyboard.type('zzz.dev');
     assert.deepEqual(await switcherRows(), ['open: Open zzz.dev']);
@@ -433,8 +432,8 @@ describe('omnibar', () => {
     assert.deepEqual((await sent()).at(-1), { type: 'tabs.open', url: 'https://zzz.dev', where: 'new' });
   });
 
-  test('T switches to a matching tab instead of opening the text', async () => {
-    await page.keyboard.press('Shift+T');
+  test('t switches to a matching tab instead of opening the text', async () => {
+    await page.keyboard.press('t');
     await page.waitForTimeout(20);
     await page.keyboard.type('example.com');
     assert.deepEqual(await switcherRows(), ['Docs']);
@@ -447,7 +446,7 @@ describe('omnibar', () => {
       (window as unknown as { __listDelay: number }).__listDelay = 300;
     });
     // The x would close the tab if it ran as a command.
-    await page.keyboard.press('t');
+    await page.keyboard.press('Shift+T');
     await page.keyboard.type('example.com');
     await page.keyboard.press('Enter');
     assert.deepEqual(await sent(), [

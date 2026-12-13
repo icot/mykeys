@@ -83,8 +83,8 @@ goes to `searchEngine`.
 Ctrl-R in the tab switcher lists tabs closed since Safari started instead of
 open tabs, newest first, with the same fuzzy matching; Enter reopens the
 selected one in its old window and position. Ctrl-R again goes back to open
-tabs. The list keeps the last 100 closed pages, one entry per URL, and is the
-same list `X` reopens from.
+tabs. The list keeps the last 500 closed pages (`set closedTabsMax`, 0 to
+5000), one entry per URL, and is the same list `X` reopens from.
 
 ## Changing keys
 
@@ -101,6 +101,7 @@ set smoothScroll false
 set hintChars asdfghjkl
 set searchEngine https://duckduckgo.com/?q=%s
 set blurAutofocus false     # keep inputs that pages focus on load
+set closedTabsMax 1000      # closed tabs kept for X and Ctrl-R (0 to 5000)
 ```
 
 Lines with errors are reported with their line number and skipped. Open tabs

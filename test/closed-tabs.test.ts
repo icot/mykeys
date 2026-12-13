@@ -1,28 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { type ClosedTab, MAX_CLOSED_TABS, popClosed, pushClosed, removeClosed, touchMru } from '../src/background/closed-tabs.ts';
+import { type ClosedTab, popClosed, pushClosed, removeClosed, restoreClosedList, touchMru } from '../src/background/closed-tabs.ts';
 
 function closed(url: string, tabId = 1, closedAt = 1000): ClosedTab {
   return { tabId, url, title: url, windowId: 1, index: 0, closedAt };
 }
 
 test('push and pop are last-in first-out', () => {
-  let stack = pushClosed([], closed('https://a'));
-  stack = pushClosed(stack, closed('https://b'));
+  let stack = pushClosed([], closed('https://a'), 500);
+  stack = pushClosed(stack, closed('https://b'), 500);
   const { tab, rest } = popClosed(stack);
   assert.equal(tab?.url, 'https://b');
   assert.equal(rest.length, 1);
 });
 
 test('blank and internal pages are skipped', () => {
-  assert.deepEqual(pushClosed([], closed('about:blank')), []);
-  assert.deepEqual(pushClosed([], closed('')), []);
+  assert.deepEqual(pushClosed([], closed('about:blank'), 500), []);
+  assert.deepEqual(pushClosed([], closed(''), 500), []);
 });
 
 test('closing a URL again replaces its older entry', () => {
-  let stack = pushClosed([], closed('https://a', 1, 1000));
-  stack = pushClosed(stack, closed('https://b', 2, 2000));
-  stack = pushClosed(stack, closed('https://a', 3, 3000));
+  let stack = pushClosed([], closed('https://a', 1, 1000), 500);
+  stack = pushClosed(stack, closed('https://b', 2, 2000), 500);
+  stack = pushClosed(stack, closed('https://a', 3, 3000), 500);
   assert.deepEqual(
     stack.map((t) => [t.url, t.tabId]),
     [
@@ -32,12 +32,14 @@ test('closing a URL again replaces its older entry', () => {
   );
 });
 
-test('stack is capped', () => {
-  assert.equal(MAX_CLOSED_TABS, 100);
+test('the stack keeps at most max entries, newest first', () => {
   let stack: ClosedTab[] = [];
-  for (let i = 0; i < MAX_CLOSED_TABS + 5; i++) stack = pushClosed(stack, closed(`https://${i}`, i));
-  assert.equal(stack.length, MAX_CLOSED_TABS);
-  assert.equal(stack[0]!.url, `https://${MAX_CLOSED_TABS + 4}`);
+  for (let i = 0; i < 15; i++) stack = pushClosed(stack, closed(`https://${i}`, i), 10);
+  assert.equal(stack.length, 10);
+  assert.equal(stack[0]!.url, 'https://14');
+  assert.deepEqual(pushClosed(stack, closed('https://new'), 0), []);
+  // A lower max also applies when the pushed URL is skipped.
+  assert.equal(pushClosed(stack, closed('about:blank'), 3).length, 3);
 });
 
 test('pop on empty stack', () => {
@@ -54,6 +56,17 @@ test('removeClosed takes out the entry with that tab id and close time', () => {
   );
   assert.equal(removeClosed(stack, 2, 9999).tab, undefined);
   assert.equal(removeClosed(stack, 2, 9999).rest.length, 3);
+});
+
+test('restoreClosedList fills fields older versions did not save, drops bad entries and caps', () => {
+  assert.deepEqual(restoreClosedList(undefined, 500), []);
+  assert.deepEqual(restoreClosedList({ not: 'a list' }, 500), []);
+  const raw = [{ url: 'https://old', windowId: 2, index: 4 }, null, { title: 'no url' }, closed('https://new', 7, 5000)];
+  assert.deepEqual(restoreClosedList(raw, 500), [
+    { url: 'https://old', title: '', tabId: -1, windowId: 2, index: 4, closedAt: 0 },
+    closed('https://new', 7, 5000),
+  ]);
+  assert.equal(restoreClosedList(raw, 1).length, 1);
 });
 
 test('touchMru moves a tab to the front', () => {

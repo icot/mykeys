@@ -19,6 +19,17 @@ test('map, unmap, set', () => {
   assert.equal(keymap.settings.scrollStep, 120);
 });
 
+test('closedTabsMax is 500 by default and accepts 0 to 5000', () => {
+  assert.equal(buildKeymap('').keymap.settings.closedTabsMax, 500);
+  assert.equal(buildKeymap('set closedTabsMax 0').keymap.settings.closedTabsMax, 0);
+  assert.equal(buildKeymap('set closedTabsMax 5000').keymap.settings.closedTabsMax, 5000);
+  for (const bad of ['-1', '5001', '1.5', 'many']) {
+    const { keymap, problems } = buildKeymap(`set closedTabsMax ${bad}`);
+    assert.equal(keymap.settings.closedTabsMax, 500);
+    assert.match(problems[0]!.message, /closedTabsMax must be an integer from 0 to 5000/);
+  }
+});
+
 test('unmapAll starts from an empty keymap', () => {
   const { keymap } = buildKeymap('unmapAll\nmap j scrollDown');
   assert.deepEqual([...keymap.bindings.keys()], ['j']);

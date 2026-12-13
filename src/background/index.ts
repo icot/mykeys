@@ -4,8 +4,10 @@
 // closed-tab stack and the last known URL and title of each tab are kept in
 // browser.storage.session (cleared when Safari quits).
 
+import { buildKeymap } from '../shared/keymap-parse.ts';
 import { type Message, type TabInfo, type TabList, isMessage } from '../shared/messages.ts';
-import { type ClosedTab, popClosed, pushClosed, removeClosed, touchMru } from './closed-tabs.ts';
+import { STORAGE_KEYS, loadConfig } from '../shared/storage.ts';
+import { type ClosedTab, popClosed, pushClosed, removeClosed, restoreClosedList, touchMru } from './closed-tabs.ts';
 
 interface KnownTab {
   url: string;
@@ -15,36 +17,88 @@ interface KnownTab {
   index: number;
 }
 
-interface SessionState {
+interface State {
   mru: number[];
-  closed: ClosedTab[];
   tabs: Record<string, KnownTab>;
+  /** Newest first, at most closedMax entries. */
+  closed: ClosedTab[];
+  /** The closedTabsMax setting. */
+  closedMax: number;
 }
 
-const session = browser.storage.session as browser.storage.StorageArea | undefined;
-let statePromise: Promise<SessionState> | null = null;
+// Two storage.session keys, so the closed list (up to 5000 entries) is only
+// written when a tab is closed or reopened, not on every tab switch or title
+// change.
+const STATE_KEY = 'state'; // { mru, tabs }
+const CLOSED_KEY = 'closed'; // ClosedTab[]
 
-async function loadState(): Promise<SessionState> {
-  const stored = session ? ((await session.get('state')).state as SessionState | undefined) : undefined;
-  const state: SessionState = stored ?? { mru: [], closed: [], tabs: {} };
-  // Entries saved by 0.2.x lack title, tabId and closedAt.
-  state.closed = state.closed.map((t) => ({ ...t, title: t.title ?? '', tabId: t.tabId ?? -1, closedAt: t.closedAt ?? 0 }));
+const session = browser.storage.session as browser.storage.StorageArea | undefined;
+let statePromise: Promise<State> | null = null;
+
+async function closedTabsMax(): Promise<number> {
+  const { keymapText } = await loadConfig();
+  return buildKeymap(keymapText).keymap.settings.closedTabsMax;
+}
+
+async function loadState(): Promise<State> {
+  const [stored, closedMax] = await Promise.all([
+    session ? session.get([STATE_KEY, CLOSED_KEY]) : ({} as Record<string, unknown>),
+    closedTabsMax(),
+  ]);
+  const saved = stored[STATE_KEY] as { mru?: number[]; tabs?: Record<string, KnownTab>; closed?: unknown } | undefined;
+  const state: State = {
+    mru: saved?.mru ?? [],
+    tabs: saved?.tabs ?? {},
+    // 0.3.0 and earlier kept the closed list inside STATE_KEY.
+    closed: restoreClosedList(stored[CLOSED_KEY] ?? saved?.closed, closedMax),
+    closedMax,
+  };
+  // Move a list found under STATE_KEY now; the next update() overwrites it.
+  if (session && stored[CLOSED_KEY] === undefined && state.closed.length > 0) {
+    await session.set({ [CLOSED_KEY]: state.closed });
+  }
   for (const tab of await browser.tabs.query({})) {
     if (tab.id !== undefined) state.tabs[tab.id] = known(tab);
   }
   return state;
 }
 
-function getState(): Promise<SessionState> {
+function getState(): Promise<State> {
   statePromise ??= loadState();
   return statePromise;
 }
 
-async function update(fn: (s: SessionState) => void): Promise<void> {
+/** Changes the MRU order or the known tabs and saves them. */
+async function update(fn: (s: State) => void): Promise<void> {
   const state = await getState();
   fn(state);
-  if (session) await session.set({ state });
+  if (session) await session.set({ [STATE_KEY]: { mru: state.mru, tabs: state.tabs } });
 }
+
+/** Replaces the closed list with `fn(list, closedMax)` and saves it. */
+async function updateClosed(fn: (closed: ClosedTab[], max: number) => ClosedTab[]): Promise<void> {
+  const state = await getState();
+  state.closed = fn(state.closed, state.closedMax);
+  if (!session) return;
+  try {
+    await session.set({ [CLOSED_KEY]: state.closed });
+  } catch (error) {
+    // Most likely over the storage quota: keep the newer half.
+    console.warn('mykeys: could not save the closed-tab list; keeping the newer half', error);
+    state.closed = state.closed.slice(0, Math.floor(state.closed.length / 2));
+    await session.set({ [CLOSED_KEY]: state.closed }).catch(() => {});
+  }
+}
+
+// A changed closedTabsMax applies right away; a lower value drops the oldest entries.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !(STORAGE_KEYS.keymapText in changes)) return;
+  void (async () => {
+    const [state, max] = await Promise.all([getState(), closedTabsMax()]);
+    state.closedMax = max;
+    if (state.closed.length > max) await updateClosed((closed) => closed.slice(0, max));
+  })();
+});
 
 function known(tab: browser.tabs.Tab): KnownTab {
   return { url: tab.url ?? '', title: tab.title ?? '', favIconUrl: tab.favIconUrl, windowId: tab.windowId ?? -1, index: tab.index };
@@ -72,11 +126,16 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
+  const closedAt = Date.now();
+  let tab: KnownTab | undefined;
   void update((s) => {
-    const tab = s.tabs[tabId];
-    if (tab) s.closed = pushClosed(s.closed, { ...tab, tabId, windowId: removeInfo.windowId, closedAt: Date.now() });
+    tab = s.tabs[tabId];
     delete s.tabs[tabId];
     s.mru = s.mru.filter((id) => id !== tabId);
+  }).then(() => {
+    if (!tab) return;
+    const entry: ClosedTab = { ...tab, tabId, windowId: removeInfo.windowId, closedAt };
+    return updateClosed((closed, max) => pushClosed(closed, entry, max));
   });
 });
 
@@ -140,10 +199,10 @@ async function restoreTab(tab: ClosedTab): Promise<void> {
 /** X: reopens the most recently closed tab. */
 async function reopen(): Promise<void> {
   let tab: ClosedTab | undefined;
-  await update((s) => {
-    const popped = popClosed(s.closed);
+  await updateClosed((closed) => {
+    const popped = popClosed(closed);
     tab = popped.tab;
-    s.closed = popped.rest;
+    return popped.rest;
   });
   if (tab) await restoreTab(tab);
 }
@@ -151,10 +210,10 @@ async function reopen(): Promise<void> {
 /** Ctrl-R in the tab switcher: reopens one entry of the closed-tab list. */
 async function restoreClosed(tabId: number, closedAt: number): Promise<void> {
   let tab: ClosedTab | undefined;
-  await update((s) => {
-    const removed = removeClosed(s.closed, tabId, closedAt);
+  await updateClosed((closed) => {
+    const removed = removeClosed(closed, tabId, closedAt);
     tab = removed.tab;
-    s.closed = removed.rest;
+    return removed.rest;
   });
   if (tab) await restoreTab(tab);
 }

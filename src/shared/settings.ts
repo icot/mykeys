@@ -10,6 +10,8 @@ export interface Settings {
   searchEngine: string;
   /** Blur inputs that the page focuses by script before you type or click. */
   blurAutofocus: boolean;
+  /** Closed tabs kept for X and Ctrl-R in the tab switcher; 0 keeps none. */
+  closedTabsMax: number;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -18,6 +20,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   hintChars: 'asdfgqwertzxcvb',
   searchEngine: 'https://www.google.com/search?q=%s',
   blurAutofocus: true,
+  closedTabsMax: 500,
 };
 
 export type SettingName = keyof Settings;
@@ -39,6 +42,12 @@ export function applySetting(settings: Settings, name: SettingName, raw: string)
       const n = Number(raw);
       if (!Number.isInteger(n) || n < 1 || n > 5000) return 'scrollStep must be an integer from 1 to 5000';
       settings.scrollStep = n;
+      return null;
+    }
+    case 'closedTabsMax': {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 5000) return 'closedTabsMax must be an integer from 0 to 5000';
+      settings.closedTabsMax = n;
       return null;
     }
     case 'smoothScroll':

@@ -1,8 +1,10 @@
-// Omnibar: t / go (open a URL or search) and T (tab switcher). Always opens
-// in the top frame; child frames ask the background to forward the request.
+// Omnibar: T (tab switcher), t (the tab switcher with OPEN_PREFIX typed, to
+// open a URL or search in a new tab) and go (open a URL or search in this
+// tab). Always opens in the top frame; child frames ask the background to
+// forward the request.
 
 import { type OmnibarKind, sendMessage } from '../shared/messages.ts';
-import { TabSwitcherView, createSearchBar } from '../shared/tab-switcher-view.ts';
+import { OPEN_PREFIX, TabSwitcherView, createSearchBar } from '../shared/tab-switcher-view.ts';
 import { urlOrSearch } from '../shared/url.ts';
 import { type Mode, exitMode, pushMode } from './modes.ts';
 import { state } from './state.ts';
@@ -58,30 +60,38 @@ function show(content: HTMLElement, input: HTMLInputElement, handleKey: (key: st
   const releaseFocus = holdFocus(input);
 }
 
-function openUrlInput(where: 'new' | 'current'): void {
+/** Input for `go`: opens a URL or search in this tab. */
+function openUrlInput(): void {
   const palette = document.createElement('div');
   palette.className = 'mk-palette';
-  const bar = createSearchBar(where === 'new' ? 'URL or search (new tab)' : 'URL or search (this tab)');
+  const bar = createSearchBar('URL or search (this tab)');
   palette.appendChild(bar.element);
   show(palette, bar.input, (key) => {
     if (key !== '<Enter>') return false;
     const url = urlOrSearch(bar.input.value, state.settings.searchEngine);
     if (open) exitMode(open);
-    if (url) sendMessage({ type: 'tabs.open', url, where }).catch(reportError);
+    if (url) sendMessage({ type: 'tabs.open', url, where: 'current' }).catch(reportError);
     return true;
   });
 }
 
-async function openTabSwitcher(): Promise<void> {
-  const list = await sendMessage({ type: 'tabs.list' });
+function openTabSwitcher(initialQuery?: string): void {
   const view = new TabSwitcherView({
-    ...list,
+    searchEngine: state.settings.searchEngine,
+    initialQuery,
     onSelect(tab) {
       if (open) exitMode(open);
       sendMessage({ type: 'tabs.activate', tabId: tab.id, windowId: tab.windowId }).catch(reportError);
     },
+    onOpen(url) {
+      if (open) exitMode(open);
+      sendMessage({ type: 'tabs.open', url, where: 'new' }).catch(reportError);
+    },
   });
   show(view.element, view.input, (key) => view.handleKey(key));
+  sendMessage({ type: 'tabs.list' })
+    .then((list) => view.setTabs(list))
+    .catch(reportError);
 }
 
 export function openOmnibar(kind: OmnibarKind): void {
@@ -91,13 +101,13 @@ export function openOmnibar(kind: OmnibarKind): void {
   }
   switch (kind) {
     case 'openNew':
-      openUrlInput('new');
+      openTabSwitcher(`${OPEN_PREFIX} `);
       break;
     case 'openCurrent':
-      openUrlInput('current');
+      openUrlInput();
       break;
     case 'tabs':
-      openTabSwitcher().catch(reportError);
+      openTabSwitcher();
       break;
   }
 }

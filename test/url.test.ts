@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { urlOrSearch } from '../src/shared/url.ts';
+import { resolveInput, urlOrSearch } from '../src/shared/url.ts';
 
 const engine = 'https://search.example/?q=%s';
 
@@ -19,4 +19,13 @@ test('anything else is searched', () => {
   assert.equal(urlOrSearch('typescript', engine), 'https://search.example/?q=typescript');
   assert.equal(urlOrSearch('node.js tutorial', engine), 'https://search.example/?q=node.js%20tutorial');
   assert.equal(urlOrSearch('   ', engine), null);
+});
+
+test('resolveInput says whether the text was a URL or a search', () => {
+  assert.deepEqual(resolveInput('example.com', engine), { url: 'https://example.com', search: false });
+  assert.deepEqual(resolveInput('localhost:3000', engine), { url: 'http://localhost:3000', search: false });
+  assert.deepEqual(resolveInput('https://x', engine), { url: 'https://x', search: false });
+  assert.deepEqual(resolveInput('two words', engine), { url: 'https://search.example/?q=two%20words', search: true });
+  assert.deepEqual(resolveInput('foo', engine), { url: 'https://search.example/?q=foo', search: true });
+  assert.equal(resolveInput('', engine), null);
 });

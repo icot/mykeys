@@ -2,8 +2,10 @@
 // _execute_action shortcut, so it also works on pages where the content
 // script cannot run (Start page, file:// pages, disabled sites).
 
+import { buildKeymap } from '../shared/keymap-parse.ts';
 import { normalizeKey } from '../shared/keys.ts';
 import { sendMessage } from '../shared/messages.ts';
+import { loadConfig } from '../shared/storage.ts';
 import css from '../shared/tab-switcher.css';
 import { TabSwitcherView } from '../shared/tab-switcher-view.ts';
 
@@ -19,11 +21,16 @@ function adopt(text: string): CSSStyleSheet {
 
 async function main(): Promise<void> {
   document.adoptedStyleSheets = [adopt(css), adopt(pageCss)];
-  const list = await sendMessage({ type: 'tabs.list' });
+  const [list, config] = await Promise.all([sendMessage({ type: 'tabs.list' }), loadConfig()]);
   const view = new TabSwitcherView({
-    ...list,
+    tabs: list,
+    // `set searchEngine` lines in the keymap text.
+    searchEngine: buildKeymap(config.keymapText).keymap.settings.searchEngine,
     onSelect(tab) {
       sendMessage({ type: 'tabs.activate', tabId: tab.id, windowId: tab.windowId }).finally(() => window.close());
+    },
+    onOpen(url) {
+      sendMessage({ type: 'tabs.open', url, where: 'new' }).finally(() => window.close());
     },
   });
   document.getElementById('root')!.appendChild(view.element);

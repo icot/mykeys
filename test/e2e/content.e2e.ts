@@ -45,7 +45,11 @@ function stub({ keymapText, tabs }: { keymapText: string; tabs: unknown }): void
     runtime: {
       sendMessage: async (m: { type: string }) => {
         (w.__sent as unknown[]).push(m);
-        return m.type === 'tabs.list' ? tabs : undefined;
+        if (m.type !== 'tabs.list') return undefined;
+        // A test sets __listDelay to make the background answer slowly.
+        const delay = w.__listDelay;
+        if (typeof delay === 'number') await new Promise((r) => setTimeout(r, delay));
+        return tabs;
       },
       onMessage: {
         addListener(fn: unknown) {
@@ -99,6 +103,16 @@ beforeEach(async () => {
 const scrollY = () => page.evaluate(() => window.scrollY);
 const sent = () => page.evaluate(() => (window as unknown as { __sent: Array<Record<string, unknown>> }).__sent);
 const pageKeys = () => page.evaluate(() => (window as unknown as { __pageKeys: string[] }).__pageKeys);
+
+/** Rows of the open tab switcher: tab titles, and "open: <title>" for the open/search row. */
+const switcherRows = () =>
+  page.evaluate(() =>
+    [...document.querySelector('mykeys-ui')!.shadowRoot!.querySelectorAll('.mk-item')].map(
+      (li) => (li.classList.contains('mk-open-item') ? 'open: ' : '') + li.querySelector('.mk-title')!.textContent,
+    ),
+  );
+const switcherQuery = () =>
+  page.evaluate(() => (document.querySelector('mykeys-ui')!.shadowRoot!.querySelector('.mk-query') as HTMLInputElement).value);
 
 /** Hint label shown nearest to the element matching `selector` (in the top document). */
 async function labelFor(selector: string, frameSelector?: string): Promise<string> {
@@ -381,17 +395,72 @@ describe('omnibar', () => {
     assert.deepEqual((await pageKeys()).filter((k) => k !== 'Shift'), []);
   });
 
-  test('t opens a URL or a search', async () => {
+  test('t opens the switcher with % typed; Enter opens the text in a new tab even when a tab matches', async () => {
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    assert.equal(await switcherQuery(), '% ');
+    assert.deepEqual(await switcherRows(), []);
+    // Without the %, example.com would match the Docs tab (docs.example.com).
+    await page.keyboard.type('example.com');
+    assert.deepEqual(await switcherRows(), ['open: Open example.com']);
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.open', url: 'https://example.com', where: 'new' });
+    assert.equal(await uiCount('.omnibar'), 0);
+  });
+
+  test('t searches text that is not a URL', async () => {
+    await page.keyboard.press('t');
+    await page.keyboard.type('two words');
+    assert.deepEqual(await switcherRows(), ['open: Search two words']);
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.open', url: 'https://www.google.com/search?q=two%20words', where: 'new' });
+  });
+
+  test('deleting the % turns t into the tab search', async () => {
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    assert.deepEqual(await switcherRows(), ['Fixture', 'GitHub', 'Docs']);
+  });
+
+  test('T opens a pattern that matches no tab', async () => {
+    await page.keyboard.press('Shift+T');
+    await page.waitForTimeout(20);
+    await page.keyboard.type('zzz.dev');
+    assert.deepEqual(await switcherRows(), ['open: Open zzz.dev']);
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.open', url: 'https://zzz.dev', where: 'new' });
+  });
+
+  test('T switches to a matching tab instead of opening the text', async () => {
+    await page.keyboard.press('Shift+T');
+    await page.waitForTimeout(20);
+    await page.keyboard.type('example.com');
+    assert.deepEqual(await switcherRows(), ['Docs']);
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.activate', tabId: 13, windowId: 2 });
+  });
+
+  test('keys typed before the tab list arrives go to the input', async () => {
+    await page.evaluate(() => {
+      (window as unknown as { __listDelay: number }).__listDelay = 300;
+    });
+    // The x would close the tab if it ran as a command.
     await page.keyboard.press('t');
     await page.keyboard.type('example.com');
     await page.keyboard.press('Enter');
+    assert.deepEqual(await sent(), [
+      { type: 'tabs.list' },
+      { type: 'tabs.open', url: 'https://example.com', where: 'new' },
+    ]);
+  });
+
+  test('go opens a URL or a search in this tab', async () => {
     await page.keyboard.type('go');
     await page.keyboard.type('two words');
     await page.keyboard.press('Enter');
-    assert.deepEqual(await sent(), [
-      { type: 'tabs.open', url: 'https://example.com', where: 'new' },
-      { type: 'tabs.open', url: 'https://www.google.com/search?q=two%20words', where: 'current' },
-    ]);
+    assert.deepEqual(await sent(), [{ type: 'tabs.open', url: 'https://www.google.com/search?q=two%20words', where: 'current' }]);
   });
 });
 
@@ -440,6 +509,19 @@ describe('extension pages', () => {
     await popup.keyboard.press('Enter');
     const messages = await popup.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
     assert.deepEqual(messages.at(-1), { type: 'tabs.activate', tabId: 12, windowId: 1 });
+    await popup.close();
+  });
+
+  test('popup opens a URL typed after %', async () => {
+    const popup = await browser.newPage();
+    await popup.addInitScript(stub, { keymapText: '', tabs: TABS });
+    await popup.goto(`${baseUrl}/extension/popup.html`);
+    await popup.waitForSelector('.mk-item');
+    await popup.keyboard.type('%example.com');
+    assert.deepEqual(await popup.locator('.mk-item .mk-title').allTextContents(), ['Open example.com']);
+    await popup.keyboard.press('Enter');
+    const messages = await popup.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
+    assert.deepEqual(messages.at(-1), { type: 'tabs.open', url: 'https://example.com', where: 'new' });
     await popup.close();
   });
 

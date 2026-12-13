@@ -38,9 +38,9 @@ export const COMMANDS = {
   tabNext: { group: 'tabs', description: 'Go to the next tab' },
   tabClose: { group: 'tabs', description: 'Close the tab' },
   tabReopen: { group: 'tabs', description: 'Reopen the last closed tab' },
-  openUrlNewTab: { group: 'tabs', description: 'Open a URL or search in a new tab' },
+  openUrlNewTab: { group: 'tabs', description: 'Open a URL or search in a new tab (the tab switcher with % typed)' },
   openUrlCurrentTab: { group: 'tabs', description: 'Open a URL or search in this tab' },
-  tabSwitcher: { group: 'tabs', description: 'Fuzzy tab switcher' },
+  tabSwitcher: { group: 'tabs', description: 'Fuzzy tab switcher; % at the start opens a URL or search in a new tab' },
 
   find: { group: 'find', description: 'Find in page' },
   findNext: { group: 'find', description: 'Next find match' },

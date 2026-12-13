@@ -58,8 +58,9 @@ Press `?` on any page for the current list. Defaults:
 | `i` / `gi` | Focus an input (hints) / the first input |
 | `E` `R` | Previous / next tab |
 | `x` / `X` | Close tab / reopen closed tab |
-| `t` / `go` | Open a URL or search in a new tab / this tab |
-| `T` | Fuzzy tab switcher |
+| `T` | Fuzzy tab switcher; also opens URLs and searches (below) |
+| `t` | Tab switcher with `%` typed: open a URL or search in a new tab |
+| `go` | Open a URL or search in this tab |
 | `/` `n` `N` | Find, next match, previous match |
 | `v` | Caret / visual selection mode (`y` copies) |
 | `Alt-i` | Send keys to the page until `Esc` |
@@ -69,6 +70,15 @@ A count before a key repeats it: `5j`, `3R`.
 
 `Cmd-.` (or the toolbar button) opens the tab switcher as a popup. That works
 on pages where MyKeys' keys can't run, such as the Start page.
+
+In the tab switcher, Enter switches to the selected tab. When no tab matches
+the text, the list shows one row instead, "Open <url>" or "Search <text>", and
+Enter opens it in a new tab. A query that starts with `%` (`%example.com`,
+`% two words`) lists only that row, so it opens the text even when a tab
+matches. `t` opens the switcher with `% ` already typed; delete the `%` to
+search tabs instead. Text without spaces that looks like a host (`example.com`,
+`localhost:3000`, an IP address) or has a scheme opens as a URL; anything else
+goes to `searchEngine`.
 
 ## Changing keys
 

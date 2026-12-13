@@ -163,3 +163,23 @@
   padding: 1px 5px;
   flex-shrink: 0;
 }
+
+/* Row that opens the query as a URL or search in a new tab. */
+.mk-open-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #7aa2f7;
+  line-height: 16px;
+  text-align: center;
+}
+
+.mk-open-badge {
+  font-size: 10px;
+  color: #7aa2f7;
+  background: #1e2030;
+  border: 1px solid #7aa2f7;
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}

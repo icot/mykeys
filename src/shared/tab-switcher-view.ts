@@ -1,14 +1,16 @@
 // Fuzzy tab switcher list, ported from altMx popup.js. Mounted in the
-// toolbar popup and, for `T` and `t`, inside web pages. Text is set with
+// toolbar popup and, for `t` and `T`, inside web pages. Text is set with
 // textContent, never innerHTML, because the in-page copy runs inside
 // arbitrary pages.
 //
 // A query starting with `%` lists no tabs, only a row that opens the rest
 // of the text as a URL or search in a new tab. Without `%`, that row
-// appears when no tab matches.
+// appears when no tab matches. Ctrl-R switches the list between open tabs
+// and tabs closed in this Safari session.
 
 import { type RankedTab, fuzzyFilterTabs } from './fuzzy.ts';
-import type { TabInfo, TabList } from './messages.ts';
+import type { ClosedTab, TabInfo, TabList } from './messages.ts';
+import { formatAgo } from './text.ts';
 import { type ResolvedInput, resolveInput } from './url.ts';
 
 export const OPEN_PREFIX = '%';
@@ -28,6 +30,7 @@ export function parseQuery(query: string): SwitcherQuery {
 
 export interface SearchBar {
   element: HTMLElement;
+  prompt: HTMLElement;
   input: HTMLInputElement;
   count: HTMLElement;
 }
@@ -47,7 +50,7 @@ export function createSearchBar(placeholder: string): SearchBar {
   const count = document.createElement('span');
   count.className = 'mk-count';
   element.append(prompt, input, count);
-  return { element, input, count };
+  return { element, prompt, input, count };
 }
 
 /** Appends `text` to `parent`, wrapping characters at `positions` in .mk-match spans. */
@@ -85,24 +88,47 @@ export interface TabSwitcherOptions {
   /** Omitted when the tabs arrive later through setTabs. */
   tabs?: TabList;
   searchEngine: string;
-  /** Text in the input when the view opens, e.g. OPEN_PREFIX for `t`. */
+  /** Text in the input when the view opens, e.g. OPEN_PREFIX for `T`. */
   initialQuery?: string;
   onSelect(tab: TabInfo): void;
   /** Called with the URL to open in a new tab. */
   onOpen(url: string): void;
+  /** Called with the closed tab to reopen. */
+  onRestore(tab: ClosedTab): void;
 }
 
-type Row = { tab: RankedTab<TabInfo> } | { open: ResolvedInput; text: string };
+type RankedClosed = RankedTab<ClosedTab & { mru: number }>;
+
+type Row = { tab: RankedTab<TabInfo> } | { closed: RankedClosed } | { open: ResolvedInput; text: string };
+
+/** Fields renderItem needs from an open or a closed tab. */
+interface ItemText {
+  title: string;
+  url: string;
+  favIconUrl?: string;
+  titlePositions: number[];
+  urlPositions: number[];
+}
+
+function badge(className: string, text: string): HTMLElement {
+  const span = document.createElement('span');
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
 
 export class TabSwitcherView {
   readonly element: HTMLElement;
   readonly input: HTMLInputElement;
+  private readonly prompt: HTMLElement;
   private readonly count: HTMLElement;
   private readonly list: HTMLUListElement;
   private readonly options: TabSwitcherOptions;
   /** Null until the tab list has arrived. */
   private tabs: TabList | null = null;
   private windowNumbers = new Map<number, number>();
+  /** Which list the query searches; Ctrl-R toggles it. */
+  private source: 'open' | 'closed' = 'open';
   private rows: Row[] = [];
   private selected = 0;
 
@@ -111,7 +137,8 @@ export class TabSwitcherView {
 
     this.element = document.createElement('div');
     this.element.className = 'mk-palette';
-    const bar = createSearchBar(`search tabs, ${OPEN_PREFIX} to open a URL...`);
+    const bar = createSearchBar(`search tabs, ${OPEN_PREFIX} to open a URL, Ctrl-R for closed tabs...`);
+    this.prompt = bar.prompt;
     this.input = bar.input;
     this.count = bar.count;
     this.list = document.createElement('ul');
@@ -143,24 +170,35 @@ export class TabSwitcherView {
   private render(): void {
     const query = this.input.value;
     const parsed = parseQuery(query);
-    const all = this.tabs?.tabs ?? [];
-    const tabs = parsed.open ? [] : fuzzyFilterTabs(all, query);
-    const rows: Row[] = tabs.map((tab) => ({ tab }));
-    // Without the prefix, the open row stands in for "no tab matches", which
+    const closedSource = this.source === 'closed';
+    let rows: Row[] = [];
+    let total = 0;
+    if (closedSource) {
+      // Rank 0 = most recently closed, so an empty query lists newest first.
+      const closed = (this.tabs?.closed ?? []).map((t, i) => ({ ...t, mru: i }));
+      total = closed.length;
+      if (!parsed.open) rows = fuzzyFilterTabs(closed, query).map((c) => ({ closed: c }));
+    } else {
+      const open = this.tabs?.tabs ?? [];
+      total = open.length;
+      if (!parsed.open) rows = fuzzyFilterTabs(open, query).map((tab) => ({ tab }));
+    }
+    const matches = rows.length;
+    // Without the prefix, the open row stands in for "nothing matches", which
     // is unknown until the tabs have arrived.
-    if (tabs.length === 0 && (parsed.open || this.tabs)) {
+    if (matches === 0 && (parsed.open || this.tabs)) {
       const open = resolveInput(parsed.text, this.options.searchEngine);
       if (open) rows.push({ open, text: parsed.text });
     }
     this.rows = rows;
-    // With no query the list is in most-recently-used order and starts with
-    // the current tab; preselect the previous tab so Enter switches back.
-    const first = tabs[0];
-    this.selected = !query.trim() && first && this.isCurrent(first) && tabs.length > 1 ? 1 : 0;
-    this.count.textContent = parsed.open ? 'new tab' : this.tabs ? `${tabs.length}/${all.length}` : '';
-    this.list.replaceChildren(
-      ...rows.map((row, i) => ('tab' in row ? this.renderItem(row.tab, i) : this.renderOpenItem(row.open, row.text, i))),
-    );
+    // With no query the open tabs are in most-recently-used order and start
+    // with the current tab; preselect the previous tab so Enter switches back.
+    const first = rows[0];
+    this.selected = !query.trim() && first && 'tab' in first && this.isCurrent(first.tab) && matches > 1 ? 1 : 0;
+    this.prompt.textContent = closedSource ? 'closed>' : '>';
+    this.prompt.classList.toggle('mk-prompt-closed', closedSource);
+    this.count.textContent = parsed.open ? 'new tab' : this.tabs ? `${matches}/${total}` : '';
+    this.list.replaceChildren(...rows.map((row, i) => this.renderRow(row, i)));
     this.list.children[this.selected]?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -168,15 +206,33 @@ export class TabSwitcherView {
     return tab.active && tab.windowId === this.tabs?.currentWindowId;
   }
 
-  private renderItem(tab: RankedTab<TabInfo>, index: number): HTMLLIElement {
+  private renderRow(row: Row, index: number): HTMLLIElement {
+    if ('tab' in row) {
+      const tab = row.tab;
+      let tag: HTMLElement | null = null;
+      if (this.isCurrent(tab)) tag = badge('mk-current-badge', 'current');
+      else if (tab.windowId !== this.tabs?.currentWindowId) {
+        tag = badge('mk-window-badge', `win ${this.windowNumbers.get(tab.windowId) ?? '?'}`);
+      }
+      return this.renderItem(tab, index, tag, () => this.options.onSelect(tab));
+    }
+    if ('closed' in row) {
+      const tab = row.closed;
+      const tag = badge('mk-window-badge', formatAgo(Date.now() - tab.closedAt));
+      return this.renderItem(tab, index, tag, () => this.options.onRestore(tab));
+    }
+    return this.renderOpenItem(row.open, row.text, index);
+  }
+
+  private renderItem(item: ItemText, index: number, tag: HTMLElement | null, onPick: () => void): HTMLLIElement {
     const li = document.createElement('li');
     li.className = index === this.selected ? 'mk-item mk-selected' : 'mk-item';
 
-    if (tab.favIconUrl) {
+    if (item.favIconUrl) {
       const img = document.createElement('img');
       img.className = 'mk-favicon';
       img.referrerPolicy = 'no-referrer';
-      img.src = tab.favIconUrl;
+      img.src = item.favIconUrl;
       img.onerror = () => img.replaceWith(faviconPlaceholder());
       li.appendChild(img);
     } else {
@@ -187,28 +243,17 @@ export class TabSwitcherView {
     info.className = 'mk-tab-info';
     const title = document.createElement('div');
     title.className = 'mk-title';
-    appendHighlighted(title, tab.title, tab.titlePositions);
+    appendHighlighted(title, item.title, item.titlePositions);
     const url = document.createElement('div');
     url.className = 'mk-url';
-    appendHighlighted(url, tab.url, tab.urlPositions);
+    appendHighlighted(url, item.url, item.urlPositions);
     info.append(title, url);
     li.appendChild(info);
-
-    if (this.isCurrent(tab)) {
-      const badge = document.createElement('span');
-      badge.className = 'mk-current-badge';
-      badge.textContent = 'current';
-      li.appendChild(badge);
-    } else if (tab.windowId !== this.tabs?.currentWindowId) {
-      const badge = document.createElement('span');
-      badge.className = 'mk-window-badge';
-      badge.textContent = `win ${this.windowNumbers.get(tab.windowId) ?? '?'}`;
-      li.appendChild(badge);
-    }
+    if (tag) li.appendChild(tag);
 
     li.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      this.options.onSelect(tab);
+      onPick();
     });
     return li;
   }
@@ -263,10 +308,16 @@ export class TabSwitcherView {
       case '<Ctrl-k>':
         this.move(-1);
         return true;
+      case '<Ctrl-r>':
+        this.source = this.source === 'open' ? 'closed' : 'open';
+        this.render();
+        return true;
       case '<Enter>': {
         const row = this.rows[this.selected];
-        if (row && 'tab' in row) this.options.onSelect(row.tab);
-        else if (row) this.options.onOpen(row.open.url);
+        if (!row) return true;
+        if ('tab' in row) this.options.onSelect(row.tab);
+        else if ('closed' in row) this.options.onRestore(row.closed);
+        else this.options.onOpen(row.open.url);
         return true;
       }
       default:

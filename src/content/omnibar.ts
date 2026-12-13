@@ -87,6 +87,10 @@ function openTabSwitcher(initialQuery?: string): void {
       if (open) exitMode(open);
       sendMessage({ type: 'tabs.open', url, where: 'new' }).catch(reportError);
     },
+    onRestore(tab) {
+      if (open) exitMode(open);
+      sendMessage({ type: 'tabs.restoreClosed', tabId: tab.tabId, closedAt: tab.closedAt }).catch(reportError);
+    },
   });
   show(view.element, view.input, (key) => view.handleKey(key));
   sendMessage({ type: 'tabs.list' })

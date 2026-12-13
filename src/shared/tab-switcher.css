@@ -36,6 +36,11 @@
   user-select: none;
 }
 
+/* Ctrl-R: searching closed tabs. */
+.mk-prompt.mk-prompt-closed {
+  color: #e0af68;
+}
+
 .mk-query {
   flex: 1;
   min-width: 0;

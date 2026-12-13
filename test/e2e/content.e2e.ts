@@ -19,6 +19,10 @@ const TABS = {
     { id: 12, windowId: 1, title: 'GitHub', url: 'https://github.com', active: false, mru: 0 },
     { id: 13, windowId: 2, title: 'Docs', url: 'https://docs.example.com', active: true, mru: 1 },
   ],
+  closed: [
+    { tabId: 21, url: 'https://doc.rust-lang.org/book/', title: 'Rust Book', windowId: 1, index: 3, closedAt: Date.now() - 5 * 60_000 },
+    { tabId: 22, url: 'https://news.example.org', title: 'Old News', windowId: 1, index: 1, closedAt: Date.now() - 2 * 3600_000 },
+  ],
 };
 
 let server: Server;
@@ -111,6 +115,9 @@ const switcherRows = () =>
       (li) => (li.classList.contains('mk-open-item') ? 'open: ' : '') + li.querySelector('.mk-title')!.textContent,
     ),
   );
+const switcherPrompt = () => page.evaluate(() => document.querySelector('mykeys-ui')!.shadowRoot!.querySelector('.mk-prompt')!.textContent);
+const switcherBadges = () =>
+  page.evaluate(() => [...document.querySelector('mykeys-ui')!.shadowRoot!.querySelectorAll('.mk-item .mk-window-badge')].map((b) => b.textContent));
 const switcherQuery = () =>
   page.evaluate(() => (document.querySelector('mykeys-ui')!.shadowRoot!.querySelector('.mk-query') as HTMLInputElement).value);
 
@@ -455,6 +462,36 @@ describe('omnibar', () => {
     ]);
   });
 
+  test('t does not search closed tabs without Ctrl-R', async () => {
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    await page.keyboard.type('rust');
+    assert.deepEqual(await switcherRows(), ['open: Search rust']);
+  });
+
+  test('t, Ctrl-R searches closed tabs; Enter reopens the selected one', async () => {
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    await page.keyboard.press('Control+r');
+    assert.equal(await switcherPrompt(), 'closed>');
+    assert.deepEqual(await switcherRows(), ['Rust Book', 'Old News']);
+    assert.deepEqual(await switcherBadges(), ['5m', '2h']);
+    await page.keyboard.type('news');
+    assert.deepEqual(await switcherRows(), ['Old News']);
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await sent()).at(-1), { type: 'tabs.restoreClosed', tabId: 22, closedAt: TABS.closed[1]!.closedAt });
+    assert.equal(await uiCount('.omnibar'), 0);
+  });
+
+  test('Ctrl-R again goes back to open tabs', async () => {
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    await page.keyboard.press('Control+r');
+    await page.keyboard.press('Control+r');
+    assert.equal(await switcherPrompt(), '>');
+    assert.deepEqual(await switcherRows(), ['Fixture', 'GitHub', 'Docs']);
+  });
+
   test('go opens a URL or a search in this tab', async () => {
     await page.keyboard.type('go');
     await page.keyboard.type('two words');
@@ -508,6 +545,19 @@ describe('extension pages', () => {
     await popup.keyboard.press('Enter');
     const messages = await popup.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
     assert.deepEqual(messages.at(-1), { type: 'tabs.activate', tabId: 12, windowId: 1 });
+    await popup.close();
+  });
+
+  test('popup reopens a closed tab after Ctrl-R', async () => {
+    const popup = await browser.newPage();
+    await popup.addInitScript(stub, { keymapText: '', tabs: TABS });
+    await popup.goto(`${baseUrl}/extension/popup.html`);
+    await popup.waitForSelector('.mk-item');
+    await popup.keyboard.press('Control+r');
+    assert.deepEqual(await popup.locator('.mk-item .mk-title').allTextContents(), ['Rust Book', 'Old News']);
+    await popup.keyboard.press('Enter');
+    const messages = await popup.evaluate(() => (window as unknown as { __sent: unknown[] }).__sent);
+    assert.deepEqual(messages.at(-1), { type: 'tabs.restoreClosed', tabId: 21, closedAt: TABS.closed[0]!.closedAt });
     await popup.close();
   });
 

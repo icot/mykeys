@@ -6,6 +6,7 @@ export type Message =
   | { type: 'tabs.activateRelative'; delta: number }
   | { type: 'tabs.close' }
   | { type: 'tabs.reopen' }
+  | { type: 'tabs.restoreClosed'; tabId: number; closedAt: number }
   | { type: 'tabs.list' }
   | { type: 'tabs.activate'; tabId: number; windowId: number }
   | { type: 'tabs.open'; url: string; where: 'current' | 'new' | 'background' }
@@ -22,9 +23,24 @@ export interface TabInfo {
   mru: number;
 }
 
+/** A tab closed in this Safari session, kept by the background for X and Ctrl-R. */
+export interface ClosedTab {
+  /** The closed tab's id; with closedAt it identifies the entry. */
+  tabId: number;
+  url: string;
+  title: string;
+  favIconUrl?: string;
+  windowId: number;
+  index: number;
+  /** Date.now() when the tab was closed. */
+  closedAt: number;
+}
+
 export interface TabList {
   tabs: TabInfo[];
   currentWindowId: number | null;
+  /** Closed tabs, most recently closed first. */
+  closed: ClosedTab[];
 }
 
 interface Responses {

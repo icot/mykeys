@@ -1,14 +1,16 @@
 // Background service worker: tab operations the content script cannot do.
 //
 // Safari can stop the worker when idle, so the most-recently-used order, the
-// closed-tab stack and the last known URL of each tab are kept in
+// closed-tab stack and the last known URL and title of each tab are kept in
 // browser.storage.session (cleared when Safari quits).
 
 import { type Message, type TabInfo, type TabList, isMessage } from '../shared/messages.ts';
-import { type ClosedTab, popClosed, pushClosed, touchMru } from './closed-tabs.ts';
+import { type ClosedTab, popClosed, pushClosed, removeClosed, touchMru } from './closed-tabs.ts';
 
 interface KnownTab {
   url: string;
+  title: string;
+  favIconUrl?: string;
   windowId: number;
   index: number;
 }
@@ -25,6 +27,8 @@ let statePromise: Promise<SessionState> | null = null;
 async function loadState(): Promise<SessionState> {
   const stored = session ? ((await session.get('state')).state as SessionState | undefined) : undefined;
   const state: SessionState = stored ?? { mru: [], closed: [], tabs: {} };
+  // Entries saved by 0.2.x lack title, tabId and closedAt.
+  state.closed = state.closed.map((t) => ({ ...t, title: t.title ?? '', tabId: t.tabId ?? -1, closedAt: t.closedAt ?? 0 }));
   for (const tab of await browser.tabs.query({})) {
     if (tab.id !== undefined) state.tabs[tab.id] = known(tab);
   }
@@ -43,7 +47,7 @@ async function update(fn: (s: SessionState) => void): Promise<void> {
 }
 
 function known(tab: browser.tabs.Tab): KnownTab {
-  return { url: tab.url ?? '', windowId: tab.windowId ?? -1, index: tab.index };
+  return { url: tab.url ?? '', title: tab.title ?? '', favIconUrl: tab.favIconUrl, windowId: tab.windowId ?? -1, index: tab.index };
 }
 
 browser.tabs.onActivated.addListener(({ tabId }) => {
@@ -61,7 +65,7 @@ browser.tabs.onCreated.addListener((tab) => {
 });
 
 browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.url === undefined) return;
+  if (changeInfo.url === undefined && changeInfo.title === undefined && changeInfo.favIconUrl === undefined) return;
   void update((s) => {
     s.tabs[tabId] = known(tab);
   });
@@ -70,7 +74,7 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
   void update((s) => {
     const tab = s.tabs[tabId];
-    if (tab) s.closed = pushClosed(s.closed, { ...tab, windowId: removeInfo.windowId });
+    if (tab) s.closed = pushClosed(s.closed, { ...tab, tabId, windowId: removeInfo.windowId, closedAt: Date.now() });
     delete s.tabs[tabId];
     s.mru = s.mru.filter((id) => id !== tabId);
   });
@@ -111,7 +115,7 @@ async function listTabs(sender: browser.runtime.MessageSender): Promise<TabList>
       mru: isCurrent ? -1 : (rank.get(t.id) ?? 1000 + t.index),
     });
   }
-  return { tabs: infos, currentWindowId: windowId };
+  return { tabs: infos, currentWindowId: windowId, closed: state.closed };
 }
 
 async function activateRelative(sender: browser.runtime.MessageSender, delta: number): Promise<void> {
@@ -124,28 +128,35 @@ async function activateRelative(sender: browser.runtime.MessageSender, delta: nu
   if (target?.id !== undefined) await browser.tabs.update(target.id, { active: true });
 }
 
-async function reopen(): Promise<void> {
-  const sessions = (browser as { sessions?: typeof browser.sessions }).sessions;
-  if (typeof sessions?.restore === 'function') {
-    try {
-      await sessions.restore();
-      return;
-    } catch {
-      // Fall back to the stack below.
-    }
+/** Opens a closed tab again in its old window and position, if they still exist. */
+async function restoreTab(tab: ClosedTab): Promise<void> {
+  try {
+    await browser.tabs.create({ url: tab.url, windowId: tab.windowId, index: tab.index });
+  } catch {
+    await browser.tabs.create({ url: tab.url });
   }
+}
+
+/** X: reopens the most recently closed tab. */
+async function reopen(): Promise<void> {
   let tab: ClosedTab | undefined;
   await update((s) => {
     const popped = popClosed(s.closed);
     tab = popped.tab;
     s.closed = popped.rest;
   });
-  if (!tab) return;
-  try {
-    await browser.tabs.create({ url: tab.url, windowId: tab.windowId, index: tab.index });
-  } catch {
-    await browser.tabs.create({ url: tab.url });
-  }
+  if (tab) await restoreTab(tab);
+}
+
+/** Ctrl-R in the tab switcher: reopens one entry of the closed-tab list. */
+async function restoreClosed(tabId: number, closedAt: number): Promise<void> {
+  let tab: ClosedTab | undefined;
+  await update((s) => {
+    const removed = removeClosed(s.closed, tabId, closedAt);
+    tab = removed.tab;
+    s.closed = removed.rest;
+  });
+  if (tab) await restoreTab(tab);
 }
 
 async function openUrl(sender: browser.runtime.MessageSender, url: string, where: 'current' | 'new' | 'background'): Promise<void> {
@@ -177,6 +188,8 @@ async function handle(message: Message, sender: browser.runtime.MessageSender): 
     }
     case 'tabs.reopen':
       return reopen();
+    case 'tabs.restoreClosed':
+      return restoreClosed(message.tabId, message.closedAt);
     case 'tabs.list':
       return listTabs(sender);
     case 'tabs.activate': {

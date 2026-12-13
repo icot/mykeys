@@ -80,6 +80,12 @@ search tabs instead. Text without spaces that looks like a host (`example.com`,
 `localhost:3000`, an IP address) or has a scheme opens as a URL; anything else
 goes to `searchEngine`.
 
+Ctrl-R in the tab switcher lists tabs closed since Safari started instead of
+open tabs, newest first, with the same fuzzy matching; Enter reopens the
+selected one in its old window and position. Ctrl-R again goes back to open
+tabs. The list keeps the last 100 closed pages, one entry per URL, and is the
+same list `X` reopens from.
+
 ## Changing keys
 
 Safari › Settings › Extensions › MyKeys › Settings opens the options page. Its

@@ -32,6 +32,9 @@ async function main(): Promise<void> {
     onOpen(url) {
       sendMessage({ type: 'tabs.open', url, where: 'new' }).finally(() => window.close());
     },
+    onRestore(tab) {
+      sendMessage({ type: 'tabs.restoreClosed', tabId: tab.tabId, closedAt: tab.closedAt }).finally(() => window.close());
+    },
   });
   document.getElementById('root')!.appendChild(view.element);
 

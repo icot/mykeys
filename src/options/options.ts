@@ -4,8 +4,9 @@
 import { COMMANDS, type CommandName, GROUP_TITLES } from '../shared/commands.ts';
 import { DEFAULT_KEYMAP } from '../shared/default-keymap.ts';
 import { type Keymap, buildKeymap, keysByCommand } from '../shared/keymap-parse.ts';
-import { DEFAULT_SETTINGS } from '../shared/settings.ts';
+import { DEFAULT_SETTINGS, type Settings } from '../shared/settings.ts';
 import { STORAGE_KEYS, loadConfig, parseSites } from '../shared/storage.ts';
+import { COLOR_NAMES, COLOR_USES } from '../shared/theme.ts';
 import css from './options.css';
 
 const SYNTAX = `# Lines are applied on top of the defaults, in order.
@@ -13,7 +14,9 @@ map J tabNext                 # add a binding (keys, then command name)
 map <Ctrl-d> scrollHalfDown   # <Ctrl-x> <Alt-x> <Shift-Tab> <Esc> <Enter> <Space>
 unmap x                       # remove a binding
 unmapAll                      # remove every default binding
-set scrollStep 100            # change a setting`;
+set scrollStep 100            # change a setting
+set theme light               # auto (follows macOS), light or dark
+set dark.accent #bb9af7       # one color of one theme (names under Colors in effect)`;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -21,7 +24,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 }
 
-function table(headers: string[], rows: string[][]): HTMLTableElement {
+function table(headers: string[], rows: Array<Array<string | Node>>): HTMLTableElement {
   const t = el('table');
   const head = t.createTHead().insertRow();
   for (const h of headers) head.appendChild(el('th', { textContent: h }));
@@ -30,7 +33,7 @@ function table(headers: string[], rows: string[][]): HTMLTableElement {
     const tr = body.insertRow();
     row.forEach((cell, i) => {
       const td = tr.insertCell();
-      td.textContent = cell;
+      td.append(cell);
       if (i === 0) td.className = 'mono';
     });
   }
@@ -45,6 +48,18 @@ function bindingRows(keymap: Keymap): string[][] {
     if (keys) rows.push([keys.join('  '), name, `${GROUP_TITLES[info.group]}: ${info.description}`]);
   }
   return rows;
+}
+
+function swatch(color: string): HTMLElement {
+  const span = el('span', { className: 'mono' });
+  const box = el('span', { className: 'swatch' });
+  box.style.background = color;
+  span.append(box, color);
+  return span;
+}
+
+function colorRows(settings: Settings): Array<Array<string | Node>> {
+  return COLOR_NAMES.map((name) => [name, swatch(settings.colors.light[name]), swatch(settings.colors.dark[name]), COLOR_USES[name]]);
 }
 
 function commandRows(): string[][] {
@@ -82,8 +97,13 @@ async function main(): Promise<void> {
       el('h3', { textContent: 'Settings in effect' }),
       table(
         ['Setting', 'Value', 'Default'],
-        Object.entries(DEFAULT_SETTINGS).map(([name, def]) => [name, String(keymap.settings[name as keyof typeof DEFAULT_SETTINGS]), String(def)]),
+        Object.entries(DEFAULT_SETTINGS)
+          .filter(([name]) => name !== 'colors')
+          .map(([name, def]) => [name, String(keymap.settings[name as keyof typeof DEFAULT_SETTINGS]), String(def)]),
       ),
+      el('h3', { textContent: 'Colors in effect' }),
+      el('p', { textContent: 'Colors of the tab switcher, help, find bar and status. Change one with set light.<color> or set dark.<color> and a hex value.' }),
+      table(['Color', 'Light', 'Dark', 'Used for'], colorRows(keymap.settings)),
     );
     return problems;
   };

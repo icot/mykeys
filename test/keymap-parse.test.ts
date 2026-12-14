@@ -58,3 +58,32 @@ test('keysByCommand inverts the bindings', () => {
   const { keymap } = buildKeymap('map J tabNext');
   assert.deepEqual(keysByCommand(keymap).get('tabNext'), ['R', 'J']);
 });
+
+test('theme is auto by default and accepts light and dark', () => {
+  assert.equal(buildKeymap('').keymap.settings.theme, 'auto');
+  assert.equal(buildKeymap('set theme dark').keymap.settings.theme, 'dark');
+  const { keymap, problems } = buildKeymap('set theme blue');
+  assert.equal(keymap.settings.theme, 'auto');
+  assert.match(problems[0]!.message, /theme must be auto, light or dark/);
+});
+
+test('set light.<color> changes that color of the light theme only', () => {
+  const { keymap, problems } = buildKeymap('set light.accent #8250DF\nset dark.bg #000');
+  assert.deepEqual(problems, []);
+  assert.equal(keymap.settings.colors.light.accent, '#8250DF');
+  assert.equal(keymap.settings.colors.dark.accent, '#7aa2f7');
+  assert.equal(keymap.settings.colors.dark.bg, '#000');
+  // The defaults are copied, not shared between keymaps.
+  assert.equal(buildKeymap('').keymap.settings.colors.light.accent, '#0969da');
+});
+
+test('color settings reject unknown names and values that are not hex colors', () => {
+  const messages = (text: string) => buildKeymap(text).problems.map((p) => p.message);
+  assert.deepEqual(messages('set dark.nope #000000'), ['unknown setting "dark.nope"']);
+  assert.deepEqual(messages('set sepia.bg #000000'), ['unknown setting "sepia.bg"']);
+  assert.deepEqual(messages('set dark.bg.x #000000'), ['unknown setting "dark.bg.x"']);
+  assert.deepEqual(messages('set colors #000000'), ['unknown setting "colors"']);
+  for (const bad of ['red', '#12345', '#ggg', 'rgb(0,0,0)', '#000;}']) {
+    assert.deepEqual(messages(`set dark.bg ${bad}`), ['dark.bg must be a hex color such as #1a1b26']);
+  }
+});

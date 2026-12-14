@@ -102,10 +102,26 @@ set hintChars asdfghjkl
 set searchEngine https://duckduckgo.com/?q=%s
 set blurAutofocus false     # keep inputs that pages focus on load
 set closedTabsMax 1000      # closed tabs kept for X and Ctrl-R (0 to 5000)
+set theme light             # auto (default), light or dark
+set dark.accent #bb9af7     # one color of one theme, as a hex value
 ```
 
 Lines with errors are reported with their line number and skipped. Open tabs
 pick up saved changes without a reload.
+
+### Colors
+
+The tab switcher, help, find bar, status and toasts have a light and a dark
+palette. With `set theme auto`, the default, they follow the macOS appearance
+and switch when it changes, including while the tab switcher is open. `set
+theme light` or `set theme dark` keeps one palette.
+
+`set light.<color> <hex>` and `set dark.<color> <hex>` change one color of one
+palette. The options page lists the colors in effect with their names: `bg`,
+`fg`, `muted`, `border`, `panel`, `selection`, `accent`, `match`, `current`,
+`caret` and `shadow`. Values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+Hint labels and find highlights keep the same colors in both palettes, since
+they sit on top of the page.
 
 ## Development
 

@@ -3,11 +3,15 @@
 // reach into it. Styles go through constructable stylesheets and CSSOM
 // property writes, which a page's CSP style-src does not block.
 
+import { DEFAULT_SETTINGS, type Settings } from '../shared/settings.ts';
 import tabSwitcherCss from '../shared/tab-switcher.css';
+import { themeCss } from '../shared/theme.ts';
 import uiCss from './ui.css';
 
 let host: HTMLElement | null = null;
 let shadow: ShadowRoot | null = null;
+let themeText = themeCss(DEFAULT_SETTINGS.theme, DEFAULT_SETTINGS.colors);
+let themeSheet: CSSStyleSheet | null = null;
 
 export function sheet(css: string): CSSStyleSheet {
   const s = new CSSStyleSheet();
@@ -36,10 +40,19 @@ export function uiRoot(): ShadowRoot {
     // content script runs in its own JS world, so pages cannot set this.
     const open = (globalThis as { __MYKEYS_TEST__?: boolean }).__MYKEYS_TEST__ === true;
     shadow = host.attachShadow({ mode: open ? 'open' : 'closed' });
-    shadow.adoptedStyleSheets = [sheet(uiCss), sheet(tabSwitcherCss)];
+    themeSheet = sheet(themeText);
+    shadow.adoptedStyleSheets = [themeSheet, sheet(uiCss), sheet(tabSwitcherCss)];
   }
   if (!host.isConnected) document.documentElement.appendChild(host);
   return shadow;
+}
+
+/** Sets the UI colors from the `theme` and color settings; UI already shown changes too. */
+export function applyTheme(settings: Settings): void {
+  const text = themeCss(settings.theme, settings.colors);
+  if (text === themeText) return;
+  themeText = text;
+  themeSheet?.replaceSync(text);
 }
 
 /** True when the event came from inside MyKeys' own UI (seen from outside, its target is the host). */

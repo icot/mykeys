@@ -37,14 +37,23 @@ function stub({ keymapText, tabs }: { keymapText: string; tabs: unknown }): void
   w.__sent = [];
   w.__clipboard = null;
   const storage: Record<string, unknown> = { keymapText };
+  const changeListeners: Array<(changes: unknown, area: string) => void> = [];
   w.browser = {
     storage: {
       local: {
         get: async () => ({ ...storage }),
-        set: async (o: Record<string, unknown>) => Object.assign(storage, o),
+        set: async (o: Record<string, unknown>) => {
+          Object.assign(storage, o);
+          const changes = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { newValue: v }]));
+          for (const fn of changeListeners) fn(changes, 'local');
+        },
         dump: () => storage,
       },
-      onChanged: { addListener() {} },
+      onChanged: {
+        addListener(fn: (changes: unknown, area: string) => void) {
+          changeListeners.push(fn);
+        },
+      },
     },
     runtime: {
       sendMessage: async (m: { type: string }) => {
@@ -528,6 +537,57 @@ describe('re-injection into open tabs', () => {
     await late.evaluate(() => (document.querySelector('#ta') as HTMLElement).focus());
     assert.equal(await late.evaluate(() => document.activeElement?.id), 'ta');
     await late.close();
+  });
+});
+
+/** Computed background color of `selector`, looked up in the MyKeys shadow root when there is one. */
+const backgroundOf = (p: Page, selector: string) =>
+  p.evaluate((sel) => {
+    const root = document.querySelector('mykeys-ui')?.shadowRoot ?? document;
+    return getComputedStyle(root.querySelector(sel)!).backgroundColor;
+  }, selector);
+
+const WHITE = 'rgb(255, 255, 255)';
+const TOKYO_NIGHT_BG = 'rgb(26, 27, 38)';
+
+describe('themes', () => {
+  test('the tab switcher follows the macOS appearance while it is open', async () => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    assert.equal(await backgroundOf(page, '.mk-palette'), WHITE);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    assert.equal(await backgroundOf(page, '.mk-palette'), TOKYO_NIGHT_BG);
+  });
+
+  test('set theme and set dark.<color> apply to UI that is already shown', async () => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.keyboard.press('t');
+    await page.waitForTimeout(20);
+    assert.equal(await backgroundOf(page, '.mk-palette'), WHITE);
+    await page.evaluate(() =>
+      (window as unknown as { browser: { storage: { local: { set(o: object): Promise<void> } } } }).browser.storage.local.set({
+        keymapText: 'set theme dark\nset dark.bg #000000',
+      }),
+    );
+    await page.waitForTimeout(20);
+    assert.equal(await backgroundOf(page, '.mk-palette'), 'rgb(0, 0, 0)');
+  });
+
+  test('the popup uses the light colors in light mode and set theme in the keymap', async () => {
+    const popup = await browser.newPage({ colorScheme: 'light' });
+    await popup.addInitScript(stub, { keymapText: '', tabs: TABS });
+    await popup.goto(`${baseUrl}/extension/popup.html`);
+    await popup.waitForSelector('.mk-item');
+    assert.equal(await backgroundOf(popup, 'body'), WHITE);
+    await popup.close();
+
+    const dark = await browser.newPage({ colorScheme: 'light' });
+    await dark.addInitScript(stub, { keymapText: 'set theme dark', tabs: TABS });
+    await dark.goto(`${baseUrl}/extension/popup.html`);
+    await dark.waitForSelector('.mk-item');
+    assert.equal(await backgroundOf(dark, 'body'), TOKYO_NIGHT_BG);
+    await dark.close();
   });
 });
 

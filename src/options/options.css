@@ -121,3 +121,13 @@ th {
   color: var(--muted);
   font-weight: 600;
 }
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}

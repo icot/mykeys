@@ -11,11 +11,11 @@
 .findbar,
 .help {
   font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
-  color: #c0caf5;
-  background: #1a1b26;
-  border: 1px solid #292e42;
+  color: var(--mk-fg);
+  background: var(--mk-bg);
+  border: 1px solid var(--mk-border);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px var(--mk-shadow);
 }
 
 .status {
@@ -49,6 +49,7 @@
   pointer-events: none;
 }
 
+/* Hints keep fixed colors in both themes: they sit on page content. */
 .hint {
   position: fixed;
   padding: 2px 3px;
@@ -74,16 +75,16 @@
 
 .outline {
   position: fixed;
-  border: 2px solid #7aa2f7;
+  border: 2px solid var(--mk-accent);
   border-radius: 3px;
-  background: rgba(122, 162, 247, 0.12);
+  background: color-mix(in srgb, var(--mk-accent) 12%, transparent);
   pointer-events: none;
 }
 
 .caret {
   position: fixed;
   width: 2px;
-  background: #ff9e64;
+  background: var(--mk-caret);
   pointer-events: none;
   animation: blink 1s step-end infinite;
 }
@@ -106,7 +107,7 @@
 }
 
 .findbar .prompt {
-  color: #7aa2f7;
+  color: var(--mk-accent);
   font-weight: bold;
 }
 
@@ -116,13 +117,13 @@
   background: transparent;
   border: none;
   outline: none;
-  color: #c0caf5;
+  color: var(--mk-fg);
   font: inherit;
-  caret-color: #7aa2f7;
+  caret-color: var(--mk-accent);
 }
 
 .findbar .count {
-  color: #565f89;
+  color: var(--mk-muted);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -138,10 +139,10 @@
 .omnibar .mk-palette {
   width: 100%;
   max-height: 60vh;
-  border: 1px solid #292e42;
+  border: 1px solid var(--mk-border);
   border-radius: 8px;
   overflow: hidden;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 40px var(--mk-shadow);
 }
 
 .help {
@@ -158,7 +159,7 @@
 .help h2 {
   margin: 12px 0 4px;
   font-size: 12px;
-  color: #7aa2f7;
+  color: var(--mk-accent);
 }
 
 .help h2:first-child {
@@ -177,12 +178,12 @@
 
 .help td.keys {
   width: 30%;
-  color: #e0af68;
+  color: var(--mk-match);
   white-space: nowrap;
   padding-right: 12px;
 }
 
 .help .footer {
   margin-top: 10px;
-  color: #565f89;
+  color: var(--mk-muted);
 }

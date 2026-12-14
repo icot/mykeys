@@ -14,8 +14,8 @@ import { clearFind } from './find.ts';
 import { onModeChange, topMode } from './modes.ts';
 import { openOmnibar } from './omnibar.ts';
 import { trackClicks } from './scroll.ts';
-import { initState, siteDisabled, state } from './state.ts';
-import { hideToast, isUiEvent, setStatus } from './ui.ts';
+import { initState, onStateReload, siteDisabled, state } from './state.ts';
+import { applyTheme, hideToast, isUiEvent, setStatus } from './ui.ts';
 
 /** event.code values of keydowns MyKeys cancelled; their keyup is hidden from the page too. */
 const cancelledCodes = new Set<string>();
@@ -103,6 +103,7 @@ function onKeyUpOrPress(e: KeyboardEvent): void {
 }
 
 function main(): void {
+  onStateReload(() => applyTheme(state.settings));
   initState();
   window.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('keyup', onKeyUpOrPress, true);

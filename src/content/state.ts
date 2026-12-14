@@ -26,6 +26,13 @@ function fromConfig(keymapText: string, disabledSites: string[]): State {
 
 export let state: State = fromConfig('', []);
 
+const reloadListeners: Array<() => void> = [];
+
+/** Calls `fn` each time the config has been loaded, the first time included. */
+export function onStateReload(fn: () => void): void {
+  reloadListeners.push(fn);
+}
+
 export function siteDisabled(): boolean {
   return isSiteDisabled(location.hostname, state.disabledSites);
 }
@@ -33,6 +40,7 @@ export function siteDisabled(): boolean {
 async function reload(): Promise<void> {
   const config = await loadConfig();
   state = fromConfig(config.keymapText, config.disabledSites);
+  for (const fn of reloadListeners) fn();
 }
 
 export function initState(): void {

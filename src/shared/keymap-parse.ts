@@ -11,7 +11,7 @@
 import { type CommandName, isCommandName } from './commands.ts';
 import { DEFAULT_KEYMAP } from './default-keymap.ts';
 import { formatKeys, parseKeySequence } from './keys.ts';
-import { DEFAULT_SETTINGS, type Settings, applySetting, isSettingName } from './settings.ts';
+import { type Settings, applySetting, defaultSettings, isSettingName } from './settings.ts';
 
 export interface Binding {
   keys: string[];
@@ -108,7 +108,7 @@ export function applyKeymapText(keymap: Keymap, text: string): KeymapProblem[] {
 
 /** Builds the effective keymap: defaults, then `userText`. */
 export function buildKeymap(userText: string): { keymap: Keymap; problems: KeymapProblem[] } {
-  const keymap: Keymap = { bindings: new Map(), settings: { ...DEFAULT_SETTINGS } };
+  const keymap: Keymap = { bindings: new Map(), settings: defaultSettings() };
   const defaultProblems = applyKeymapText(keymap, DEFAULT_KEYMAP);
   if (defaultProblems.length > 0) {
     throw new Error(`default keymap is invalid: ${JSON.stringify(defaultProblems)}`);

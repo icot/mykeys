@@ -1,4 +1,7 @@
 // Values changed with `set <name> <value>` lines in the keymap text.
+// Colors use dotted names: `set light.accent #8250df`.
+
+import { type ColorName, DEFAULT_COLORS, type Palette, type ThemeName, type ThemeSetting, isColorName, isHexColor } from './theme.ts';
 
 export interface Settings {
   /** Pixels per j/k/h/l press. */
@@ -12,6 +15,9 @@ export interface Settings {
   blurAutofocus: boolean;
   /** Closed tabs kept for X and Ctrl-R in the tab switcher; 0 keeps none. */
   closedTabsMax: number;
+  theme: ThemeSetting;
+  /** Set with `set light.<color>` and `set dark.<color>`. */
+  colors: Record<ThemeName, Palette>;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -21,12 +27,27 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   searchEngine: 'https://www.google.com/search?q=%s',
   blurAutofocus: true,
   closedTabsMax: 500,
+  theme: 'auto',
+  colors: { light: { ...DEFAULT_COLORS.light }, dark: { ...DEFAULT_COLORS.dark } },
 };
 
-export type SettingName = keyof Settings;
+/** A copy of the defaults that can be changed without changing DEFAULT_SETTINGS. */
+export function defaultSettings(): Settings {
+  return structuredClone(DEFAULT_SETTINGS) as Settings;
+}
+
+type ColorSettingName = `${ThemeName}.${ColorName}`;
+export type SettingName = Exclude<keyof Settings, 'colors'> | ColorSettingName;
+
+function splitColorName(name: string): { theme: ThemeName; color: ColorName } | null {
+  const [theme, color, ...rest] = name.split('.');
+  if (rest.length > 0 || (theme !== 'light' && theme !== 'dark') || !isColorName(color ?? '')) return null;
+  return { theme, color: color as ColorName };
+}
 
 export function isSettingName(name: string): name is SettingName {
-  return Object.hasOwn(DEFAULT_SETTINGS, name);
+  if (name.includes('.')) return splitColorName(name) !== null;
+  return name !== 'colors' && Object.hasOwn(DEFAULT_SETTINGS, name);
 }
 
 function parseBool(raw: string): boolean | null {
@@ -37,7 +58,14 @@ function parseBool(raw: string): boolean | null {
 
 /** Applies one `set` line to `settings`. Returns an error message or null. */
 export function applySetting(settings: Settings, name: SettingName, raw: string): string | null {
-  switch (name) {
+  const color = splitColorName(name);
+  if (color) {
+    if (!isHexColor(raw)) return `${name} must be a hex color such as #1a1b26`;
+    settings.colors[color.theme][color.color] = raw;
+    return null;
+  }
+  const plain = name as Exclude<SettingName, ColorSettingName>;
+  switch (plain) {
     case 'scrollStep': {
       const n = Number(raw);
       if (!Number.isInteger(n) || n < 1 || n > 5000) return 'scrollStep must be an integer from 1 to 5000';
@@ -53,8 +81,8 @@ export function applySetting(settings: Settings, name: SettingName, raw: string)
     case 'smoothScroll':
     case 'blurAutofocus': {
       const b = parseBool(raw);
-      if (b === null) return `${name} must be true or false`;
-      settings[name] = b;
+      if (b === null) return `${plain} must be true or false`;
+      settings[plain] = b;
       return null;
     }
     case 'hintChars': {
@@ -70,6 +98,11 @@ export function applySetting(settings: Settings, name: SettingName, raw: string)
         return 'searchEngine must be an http(s) URL containing %s';
       }
       settings.searchEngine = raw;
+      return null;
+    }
+    case 'theme': {
+      if (raw !== 'auto' && raw !== 'light' && raw !== 'dark') return 'theme must be auto, light or dark';
+      settings.theme = raw;
       return null;
     }
   }
